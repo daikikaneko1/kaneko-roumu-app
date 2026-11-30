@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2b3a55">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="社長メニュー">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="home.webmanifest">
+<link rel="apple-touch-icon" href="icons/home-180.png">
+<link rel="icon" href="icons/home-192.png">
+<title>社長メニュー</title>
+<style>
+:root{--bg:#f3f5f8;--ink:#1f2937;--mut:#6b7686;--line:#e2e7ee;--navy:#2b3a55;--accent:#e8790c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-text-size-adjust:100%}
+header{background:var(--navy);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
+header b{font-size:20px;letter-spacing:.04em;display:block}header small{opacity:.8;font-size:12px}
+main{max-width:620px;margin:0 auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+.tiles{display:grid;gap:12px}
+a.tile{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px 16px;color:var(--ink);text-decoration:none;box-shadow:0 1px 3px rgba(16,24,40,.06);min-height:92px}
+a.tile:active{background:#eaf0f8}
+a.tile .ic{font-size:36px;width:56px;height:56px;border-radius:14px;display:flex;align-items:center;justify-content:center;flex:none}
+a.tile b{display:block;font-size:18px}a.tile span.d{color:var(--mut);font-size:13px}
+a.tile .ar{margin-left:auto;color:#b0b9c6;font-size:22px}
+h3{font-size:13px;color:var(--mut);margin:22px 4px 8px;font-weight:600}
+.sub{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sub a{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--ink);text-decoration:none;min-height:52px;font-size:14px}
+.tip{font-size:12px;color:var(--mut);background:#fff;border:1px dashed #cdd5df;border-radius:12px;padding:10px 12px;margin-top:22px}
+.tip[hidden]{display:none}
+</style>
+</head>
+<body>
+<header><b>社長メニュー</b><small>金子建設工業</small></header>
+<main>
+  <div class="tiles">
+    <a class="tile" href="patrol.html"><span class="ic" style="background:#fff2e3">🦺</span><span><b>パトロール履歴</b><span class="d">現場の気づきを写真で記録・検索</span></span><span class="ar">›</span></a>
+    <a class="tile" href="keihi.html"><span class="ic" style="background:#e8f0fe">💴</span><span><b>経費精算（補助）</b><span class="d">領収書をまとめて振り分け・経理へ</span></span><span class="ar">›</span></a>
+  </div>
+  <h3>社内共通</h3>
+  <div class="sub">
+    <a href="./">📅 労務稼働予定</a>
+    <a href="dekidaka.html">📈 出来高管理</a>
+  </div>
+  <p class="tip" id="tip">📲 <b>ホーム画面に追加</b>するとアプリのように1アイコンで開けます。iPhone：Safariで共有ボタン →「ホーム画面に追加」。Android：Chromeのメニュー →「ホーム画面に追加」。</p>
+</main>
+<script>
+// アプリとして開いているときは追加方法の案内を隠す
+if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) document.getElementById('tip').hidden = true;
+</script>
+</body>
+</html>
