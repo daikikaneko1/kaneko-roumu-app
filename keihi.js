@@ -56,14 +56,20 @@ function viewMonth() {
   const [y, m] = S.ym.split('-').map(Number), all = K.entriesOf(S.data.entries, y, m), sum = l => l.reduce((t, e) => t + Number(e.amount), 0);
   const byCat = K.CAT_NAMES.map(c => { const l = all.filter(e => e.cat === c); return [c, sum(l), l.length]; }).sort((a, b) => (b[2] > 0) - (a[2] > 0));
   const warnN = all.filter(needsCheck).length;
-  const f = S.fcat || '', list = f === '要確認' ? all.filter(needsCheck) : f ? all.filter(e => e.cat === f) : all;
+  const f = S.fcat || '', inCat = f === '要確認' ? all.filter(needsCheck) : f ? all.filter(e => e.cat === f) : all;
+  // 費目の中をさらに支払先で（例：旅費交通費 → 〇〇駐車場だけ）
+  const vens = f && f !== '要確認' ? [...inCat.reduce((mp, e) => mp.set(e.vendor, [(mp.get(e.vendor) || [0])[0] + Number(e.amount), ((mp.get(e.vendor) || [0, 0])[1]) + 1]), new Map())].sort((a, b) => b[1][0] - a[1][0]) : [];
+  const fv = S.fvendor && f && f !== '要確認' ? S.fvendor : '';
+  const list = fv ? inCat.filter(e => e.vendor === fv) : inCat;
+  const yearV = fv ? S.data.entries.filter(e => e.vendor === fv && e.cat === f && e.date.startsWith(String(y))) : [];
   const pend = S.data.imports.pending.length;
   const chip = (key, label, zero) => `<button type="button" class="chip ${f === key ? 'on' : ''} ${zero ? 'zero' : ''}" data-fcat="${esc(key)}">${label}</button>`;
   return `<div class="sw"><button data-ym="-1">◀</button><b>${y}年${m}月</b><button data-ym="1">▶</button></div>
   ${pend ? `<div class="note">✉️ Gmail の領収書で、入れるか決めていないものが ${pend} 件あります。<a href="#add">まとめ入力 →</a></div>` : ''}
   <p class="small muted" style="margin:4px 2px 0">費目をタップすると、その費目だけ表示（もう一度で全部）</p>
   <div class="chips">${chip('', `すべて ${yen(sum(all))}`)}${byCat.map(([c, v, n]) => chip(c, n ? `${c} ${yen(v)}<small class="muted">（${n}）</small>` : c, !n)).join('')}${warnN ? chip('要確認', `⚠️ 要確認 ${warnN}件`) : ''}</div>
-  <div class="sum"><div><small>合計</small><b>${yen(sum(list))}</b></div><div><small>件数</small><b>${list.length}</b></div>${f && f !== '要確認' && sum(all) ? `<div><small>月の中の割合</small><b>${Math.round(sum(list) / sum(all) * 100)}%</b></div>` : ''}</div>
+  ${vens.length || fv ? `<p class="small muted" style="margin:8px 2px 0">「${esc(f)}」の支払先で絞る</p><div class="chips">${vens.map(([v, [a, n]]) => `<button type="button" class="chip ${fv === v ? 'on' : ''}" data-fven="${esc(v)}">${esc(v)} ${yen(a)}<small class="muted">（${n}）</small></button>`).join('')}${fv && !vens.some(x => x[0] === fv) ? `<button type="button" class="chip on" data-fven="${esc(fv)}">${esc(fv)}（この月はなし）</button>` : ''}</div>` : ''}
+  <div class="sum"><div><small>合計</small><b>${yen(sum(list))}</b></div><div><small>件数</small><b>${list.length}</b></div>${fv ? `<div><small>${y}年の合計</small><b>${yen(sum(yearV))}</b><small>${yearV.length}件</small></div>` : f && f !== '要確認' && sum(all) ? `<div><small>月の中の割合</small><b>${Math.round(sum(list) / sum(all) * 100)}%</b></div>` : ''}</div>
   <div class="card">${list.length ? list.map(entRow).join('') + '<p class="small muted" style="margin:8px 0 0">明細をタップすると、費目や金額を直せます</p>' : f && all.length ? `<p class="muted">この月の「${esc(f)}」はありません。</p>` : '<p class="muted">この月の明細はまだありません。下の「＋1件」か「まとめ入力」から入れてください。</p>'}</div>
   <button class="primary fab" data-new>＋1件</button>`;
 }
@@ -456,7 +462,8 @@ document.addEventListener('click', async ev => {
   const D = t.dataset;
   if (D.close !== undefined) return closeSheet();
   if (D.ym) { S.ym = addYm(S.ym, Number(D.ym)); return render(); }
-  if (D.fcat !== undefined) { S.fcat = S.fcat === D.fcat ? '' : D.fcat; return render(); }
+  if (D.fcat !== undefined) { S.fcat = S.fcat === D.fcat ? '' : D.fcat; S.fvendor = ''; return render(); }
+  if (D.fven !== undefined) { S.fvendor = S.fvendor === D.fven ? '' : D.fven; return render(); }
   if (D.yr) { S.year += Number(D.yr); return render(); }
   if (D.new !== undefined) return entryForm(null);
   if (D.ent) return entryForm(S.data.entries.find(e => e.id === D.ent));
