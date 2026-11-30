@@ -13,7 +13,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const jstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const md = d => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const yen = K.yen;
-const S = { demo: new URLSearchParams(location.search).has('demo'), view: 'month', read: null, card: null, busy: false };
+const S = { demo: new URLSearchParams(location.search).has('demo'), view: 'month', read: null, card: null, busy: false, edits: new Map() };
 const DOC = `${CFG.dir}/keihi.json`;
 const READ_CONCURRENCY = 3, YEN_PER_PHOTO = 10; // 1枚（領収書数枚）あたりの目安。実際の費用は読み取り後に出す
 
@@ -26,6 +26,7 @@ async function load() {
   try { const r = await S.store.load(); S.data = { ...K.DEFAULT_DATA(), ...(await openDoc(r.doc)) }; S.sha = r.sha; }
   catch (e) { if (!/404/.test(e.message)) throw e; S.data = K.DEFAULT_DATA(); S.sha = undefined; }
   S.data.imports = { ...K.DEFAULT_DATA().imports, ...(S.data.imports || {}) };
+  reapplyEdits();
 }
 // 変更して保存（ぶつかったら読み直して同じ変更をもう一度）。fn は data を直接書き換える
 async function change(fn, msg, { quiet = false, rerender = true } = {}) {
@@ -33,7 +34,7 @@ async function change(fn, msg, { quiet = false, rerender = true } = {}) {
   for (let i = 0; i < 4; i++) {
     const next = structuredClone(S.data), r = fn(next);
     const doc = { schema: K.SCHEMA, kind: 'keihi', blob: await encryptSecret(JSON.stringify(next), S.pass, 300000) };
-    try { S.sha = await S.store.save(doc, S.sha, `経費：${msg}（暗号化）`); S.data = next; if (rerender) render(); if (!quiet) toast('保存しました'); return r === undefined ? true : r; }
+    try { S.sha = await S.store.save(doc, S.sha, `経費：${msg}（暗号化）`); S.data = next; reapplyEdits(); if (rerender) render(); if (!quiet) toast('保存しました'); return r === undefined ? true : r; }
     catch (e) { if (!(e instanceof ConflictError)) { toast('保存できませんでした：' + (e.auth ? '鍵の期限切れかもしれません' : e.message)); return false; } await load(); }
   }
   toast('ほかの端末と同時に保存されたため、保存できませんでした。もう一度どうぞ'); return false;
@@ -143,7 +144,7 @@ function reviewBlock() {
     ${r.note || r.dupNote ? `<div class="small" style="color:#9a3412">${esc([r.note, r.dupNote].filter(Boolean).join(' ／ '))}</div>` : ''}
     <div class="g"><input type="date" data-rf="date" value="${esc(r.date)}"><input type="number" inputmode="numeric" data-rf="amount" value="${esc(r.amount)}">
     <input type="text" class="full" data-rf="vendor" value="${esc(r.vendor)}" placeholder="支払先"><select data-rf="cat">${catOpts(r.cat)}</select><input type="number" inputmode="numeric" data-rf="people" value="${esc(r.people || '')}" placeholder="人数（飲食）"></div></div>`;
-  return `<div class="card" style="border:2px solid var(--accent)"><h3>確認して入れる（${rows.length}件・チェック ${on}件）</h3>
+  return `<div class="card" style="border:2px solid var(--accent)"><h3 data-rhead>確認して入れる（${rows.length}件・チェック ${on}件）</h3>
     <p class="small muted">${low.length ? `黄色・薄い行（${low.length}件）だけ見てください。` : ''}読み取りに自信のある ${ok.length} 件は下にまとめてあります。この一覧は暗号化して下書き保存しているので、閉じても消えません。</p>
     ${low.map(one).join('')}
     ${ok.length ? `<details ${low.length ? '' : 'open'}><summary class="small">自信のある ${ok.length} 件を見る</summary>${ok.map(one).join('')}</details>` : ''}
@@ -204,11 +205,31 @@ async function readOne(it, keep) {
   }
 }
 const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
-function reviewEdit(key, field, value) {
-  const r = (S.data.imports.draft || []).find(x => x.key === key); if (!r) return;
+// 確認一覧で触った内容。保存の途中（暗号化に数秒かかる）に S.data が差し替わっても消えないよう、
+// 下書きを入れるか捨てるまで覚えておいて、差し替えのたびに当て直す
+
+function applyEdit(r, field, value) {
   if (field === 'checked') r.checked = value; else if (field === 'amount' || field === 'people') r[field] = Math.round(Number(value) || 0); else r[field] = K.norm(value);
   if (field !== 'checked' && r.date && r.amount && r.vendor) { if (r.confidence === 'low') r.confidence = 'medium'; r.checked = true; }
+}
+function reapplyEdits() {
+  if (!S.edits.size || !S.data || !S.data.imports) return;
+  for (const r of S.data.imports.draft || []) { const ed = S.edits.get(r.key); if (ed) for (const [f, v] of ed) applyEdit(r, f, v); }
+}
+function reviewEdit(key, field, value) {
+  const r = (S.data.imports.draft || []).find(x => x.key === key); if (!r) return;
+  if (!S.edits.has(key)) S.edits.set(key, []);
+  const ed = S.edits.get(key); ed.push([field, value]); if (field !== 'checked' && r.date && r.amount && r.vendor) ed.push(['checked', true]);
+  applyEdit(r, field, value);
+  reviewCounts(key, r.checked);
   S.draftDirty = true; clearTimeout(S.draftT); S.draftT = setTimeout(saveDraft, 4000);
+}
+// 全体を描き直さずに、件数・ボタン・チェックの見た目だけ合わせる（入力中のカーソルを飛ばさないため）
+function reviewCounts(key, checked) {
+  const rows = S.data.imports.draft || [], on = rows.filter(r => r.checked).length;
+  const box = document.querySelector(`[data-rv="${CSS.escape(key)}"] [data-rck]`); if (box) box.checked = !!checked;
+  const h = document.querySelector('[data-rhead]'); if (h) h.textContent = `確認して入れる（${rows.length}件・チェック ${on}件）`;
+  const b = document.querySelector('[data-radd]'); if (b) b.textContent = `チェックした ${on} 件を入れる`;
 }
 async function saveDraft() { if (!S.draftDirty) return; S.draftDirty = false; const draft = S.data.imports.draft; await change(d => { d.imports.draft = draft; }, '確認中の一覧を下書き', { quiet: true, rerender: false }); }
 async function addReviewed() {
@@ -231,7 +252,7 @@ async function addReviewed() {
     d.imports.draft = (d.imports.draft || []).filter(r => !keys.has(r.key));
     return `${added}件を入れました${priv ? `・私用 ${priv}件は精算から外しました` : ''}${merged ? `（${merged}件はカード明細に写真をつけました）` : ''}`;
   }, `まとめて ${pick.length}件を追加`, { quiet: true });
-  if (n) toast(n);
+  if (n) { for (const k of keys) S.edits.delete(k); toast(n); }
 }
 // --- カード明細 ---
 async function readCard(file) {
@@ -348,7 +369,7 @@ document.addEventListener('click', async ev => {
   if (D.del !== undefined) return deleteEntry(S.form.id);
   if (D.retry !== undefined) { for (const it of S.read.items) if (it.status === 'fail') it.status = 'wait'; return runRead(); }
   if (D.radd !== undefined) return addReviewed();
-  if (D.rclear !== undefined) { if (t.dataset.armed !== '1') { t.dataset.armed = '1'; t.textContent = 'もう一度押すと捨てます'; return; } return change(d => { d.imports.draft = []; }, '下書きを捨てる'); }
+  if (D.rclear !== undefined) { if (t.dataset.armed !== '1') { t.dataset.armed = '1'; t.textContent = 'もう一度押すと捨てます'; return; } S.edits.clear(); return change(d => { d.imports.draft = []; }, '下書きを捨てる'); }
   if (D.gas !== undefined) { t.disabled = true; return pullGas(); }
   if (D.pok !== undefined || D.pign !== undefined) {
     const box = t.closest('[data-pend]'), id = box.dataset.pend, cat = box.querySelector('[data-pcat]').value, yenIn = box.querySelector('[data-pyen]');
