@@ -1,0 +1,437 @@
+// 経費精算（補助）の画面。データは非公開リポジトリに暗号化して保存（パトロール履歴と同じ合言葉・同じ鍵）
+import CFG from './keihi-config.js';
+import { encryptSecret, decryptSecret } from './crypto.js';
+import { GitHubStore, ConflictError } from './store.js';
+import { PhotoStore, shrinkImage } from './patrol-notes.js';
+import * as K from './keihi-core.js';
+import * as R from './keihi-read.js';
+import { writeXlsx, readXlsx } from './keihi-xlsx.js';
+import { buildWorkbook, fileName, DISCLAIMER } from './keihi-export.js';
+
+const $ = s => document.querySelector(s), main = $('#main');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const jstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+const md = d => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+const yen = K.yen;
+const S = { demo: new URLSearchParams(location.search).has('demo'), view: 'month', read: null, card: null, busy: false };
+const DOC = `${CFG.dir}/keihi.json`;
+const READ_CONCURRENCY = 3, YEN_PER_PHOTO = 10; // 1枚（領収書数枚）あたりの目安。実際の費用は読み取り後に出す
+
+// ---------- 読み込み・保存 ----------
+async function openDoc(doc) { const t = await decryptSecret(doc.blob, S.pass); if (t == null) throw new Error('合言葉が違うか、データが壊れています'); return JSON.parse(t); }
+async function load() {
+  if (S.demo) { S.data = demoData(); S.sha = null; return; }
+  S.store = S.store || new GitHubStore({ owner: CFG.owner, repo: CFG.repo, branch: CFG.branch, path: DOC, token: S.token });
+  S.photos = S.photos || new PhotoStore({ owner: CFG.owner, repo: CFG.repo, branch: CFG.branch, token: S.token });
+  try { const r = await S.store.load(); S.data = { ...K.DEFAULT_DATA(), ...(await openDoc(r.doc)) }; S.sha = r.sha; }
+  catch (e) { if (!/404/.test(e.message)) throw e; S.data = K.DEFAULT_DATA(); S.sha = undefined; }
+  S.data.imports = { ...K.DEFAULT_DATA().imports, ...(S.data.imports || {}) };
+}
+// 変更して保存（ぶつかったら読み直して同じ変更をもう一度）。fn は data を直接書き換える
+async function change(fn, msg, { quiet = false, rerender = true } = {}) {
+  if (S.demo) { const r = fn(S.data); if (rerender) render(); if (!quiet) toast('（お試し：保存はしません）'); return r === undefined ? true : r; }
+  for (let i = 0; i < 4; i++) {
+    const next = structuredClone(S.data), r = fn(next);
+    const doc = { schema: K.SCHEMA, kind: 'keihi', blob: await encryptSecret(JSON.stringify(next), S.pass, 300000) };
+    try { S.sha = await S.store.save(doc, S.sha, `経費：${msg}（暗号化）`); S.data = next; if (rerender) render(); if (!quiet) toast('保存しました'); return r === undefined ? true : r; }
+    catch (e) { if (!(e instanceof ConflictError)) { toast('保存できませんでした：' + (e.auth ? '鍵の期限切れかもしれません' : e.message)); return false; } await load(); }
+  }
+  toast('ほかの端末と同時に保存されたため、保存できませんでした。もう一度どうぞ'); return false;
+}
+function toast(t) { $('#status').textContent = t; clearTimeout(S.tt); S.tt = setTimeout(() => { $('#status').textContent = statusText(); }, 3500); }
+const statusText = () => S.demo ? 'お試し表示（架空のデータ）' : '補助資料（正式な保存先ではありません）';
+
+// ---------- 画面：月の明細 ----------
+const catOpts = (sel, blank = true) => (blank ? `<option value="">費目を選ぶ</option>` : '') + K.CATS.map(c => `<option ${c.name === sel ? 'selected' : ''}>${c.name}</option>`).join('');
+const srcPill = e => e.src === 'gmail' ? `<span class="pill ai">Gmail${e.ai ? '・AI' : ''}</span>` : e.src === 'card' ? '<span class="pill">カード</span>' : e.src === 'photo' ? '<span class="pill">写真</span>' : e.src === 'excel' ? '<span class="pill">Excel</span>' : '';
+const evIcons = e => (e.photo ? '📷' : '') + (e.receipt && e.receipt.pdfUrl ? '📄' : '');
+function entRow(e) {
+  const warn = !K.norm(e.vendor) || /内容未記入/.test(e.vendor) || (K.MEAL_CATS.includes(e.cat) && !(e.people > 0) && e.src !== 'excel');
+  return `<div class="ent" data-ent="${esc(e.id)}"><div class="d">${e.dateUnknown ? '—' : md(e.date)}</div><div class="n"><b>${esc(e.vendor || '（支払先なし）')}</b><span class="pill">${esc(e.cat)}</span>${srcPill(e)}${warn ? '<span class="pill w">要確認</span>' : ''}<span class="small muted">${evIcons(e)} ${esc(e.memo || '')}</span></div><div class="a">${yen(e.amount)}</div></div>`;
+}
+function viewMonth() {
+  const [y, m] = S.ym.split('-').map(Number), list = K.entriesOf(S.data.entries, y, m), total = list.reduce((t, e) => t + Number(e.amount), 0);
+  const byCat = K.CAT_NAMES.map(c => [c, list.filter(e => e.cat === c).reduce((t, e) => t + Number(e.amount), 0)]).filter(x => x[1]);
+  const pend = S.data.imports.pending.length;
+  return `<div class="sw"><button data-ym="-1">◀</button><b>${y}年${m}月</b><button data-ym="1">▶</button></div>
+  ${pend ? `<div class="note">✉️ Gmail の領収書で、入れるか決めていないものが ${pend} 件あります。<a href="#add">まとめ入力 →</a></div>` : ''}
+  <div class="sum"><div><small>合計</small><b>${yen(total)}</b></div><div><small>件数</small><b>${list.length}</b></div></div>
+  ${byCat.length ? `<div class="card small">${byCat.map(([c, v]) => `<span class="pill">${c} ${yen(v)}</span>`).join(' ')}</div>` : ''}
+  <div class="card">${list.length ? list.map(entRow).join('') : '<p class="muted">この月の明細はまだありません。下の「＋1件」か「まとめ入力」から入れてください。</p>'}</div>
+  <button class="primary fab" data-new>＋1件</button>`;
+}
+function entryForm(e) {
+  const n = e || { date: S.ym === jstToday().slice(0, 7) ? jstToday() : S.ym + '-01', vendor: '', memo: '', amount: '', cat: '', people: '', party: '' };
+  S.form = { id: e ? e.id : null, old: e || null, cat: n.cat };
+  const sug = n.vendor ? K.suggest(n.vendor, n.memo, S.data) : { cat: '', why: '' };
+  sheet(`<h3>${e ? '明細を直す' : '1件入れる'}</h3>
+  <label class="f">日付</label><input type="date" id="fdate" value="${esc(n.date)}">
+  <label class="f">支払先（店・会社）</label><input type="text" id="fvendor" list="vendors" value="${esc(n.vendor)}" autocomplete="off"><datalist id="vendors">${K.vendorsOf(S.data.entries).slice(0, 300).map(v => `<option value="${esc(v)}">`).join('')}</datalist>
+  <label class="f">金額（税込・円）</label><input type="number" inputmode="numeric" id="famount" value="${esc(n.amount)}">
+  <label class="f">費目 <span id="fwhy" class="small">${sug.why ? `（自動：${esc(sug.why)}）` : ''}</span></label>
+  <div class="chips" id="fcats">${K.CATS.map(c => `<button type="button" class="chip ${c.name === n.cat ? 'on' : ''} ${!n.cat && c.name === sug.cat ? 'sug' : ''}" data-cat="${c.name}" title="${c.desc}">${c.name}</button>`).join('')}</div>
+  <div id="fmeal" ${K.MEAL_CATS.includes(n.cat) ? '' : 'hidden'}><label class="f">人数（自分も入れて）・相手（会社名など）</label><div style="display:flex;gap:6px"><input type="number" inputmode="numeric" id="fpeople" style="max-width:90px" value="${esc(n.people || '')}" placeholder="人数"><input type="text" id="fparty" value="${esc(n.party || '')}" placeholder="相手"></div></div>
+  <label class="f">内容・メモ（任意）</label><input type="text" id="fmemo" value="${esc(n.memo || '')}">
+  ${e && e.receipt && (e.receipt.pdfUrl || e.receipt.mailUrl) ? `<p class="small">根拠：${e.receipt.pdfUrl ? `<a href="${esc(e.receipt.pdfUrl)}" target="_blank" rel="noopener">PDF</a> ` : ''}${e.receipt.mailUrl ? `<a href="${esc(e.receipt.mailUrl)}" target="_blank" rel="noopener">メール</a>` : ''}${e.receipt.orderNo ? `（注文番号 ${esc(e.receipt.orderNo)}）` : ''}</p>` : ''}
+  ${e && e.photo ? `<div class="ph" data-phpath="${esc(e.photo)}">写真を読み込み中…</div>` : ''}
+  <p id="ferr" style="color:var(--ng)"></p>
+  <div style="display:flex;gap:8px">${e ? '<button class="danger" data-del>削除</button>' : ''}<button class="primary" style="flex:1" data-save>保存</button></div>`);
+  if (!n.cat && sug.cat) S.form.sugCat = sug.cat;
+  const ph = $('#sheet [data-phpath]'); if (ph) showPhoto(ph);
+}
+function pickCat(cat) { S.form.cat = cat; for (const b of document.querySelectorAll('#fcats .chip')) { b.classList.toggle('on', b.dataset.cat === cat); b.classList.remove('sug'); } $('#fmeal').hidden = !K.MEAL_CATS.includes(cat); }
+function vendorTyped() { if (S.form.cat && !S.form.sugCat) return; const s = K.suggest($('#fvendor').value, $('#fmemo').value, S.data); S.form.sugCat = s.cat; $('#fwhy').textContent = s.why ? `（自動：${s.why}）` : ''; for (const b of document.querySelectorAll('#fcats .chip')) { b.classList.toggle('sug', !S.form.cat && b.dataset.cat === s.cat); } $('#fmeal').hidden = !K.MEAL_CATS.includes(S.form.cat || s.cat); }
+async function saveEntry() {
+  const F = S.form, now = new Date().toISOString(), old = F.old || {};
+  const e = { ...old, id: F.id || K.newId(), date: $('#fdate').value, vendor: K.norm($('#fvendor').value), amount: Math.round(Number($('#famount').value) || 0), cat: F.cat || F.sugCat || '', memo: K.norm($('#fmemo').value), src: old.src || 'manual', created: old.created || now, updated: now };
+  const p = $('#fpeople') ? Number($('#fpeople').value) : 0; e.people = K.MEAL_CATS.includes(e.cat) && p > 0 ? p : undefined; e.party = K.MEAL_CATS.includes(e.cat) ? K.norm($('#fparty').value) : undefined;
+  if (old.dateUnknown && e.date !== old.date) delete e.dateUnknown;
+  const err = K.validEntry(e); if (err) { $('#ferr').textContent = err; return; }
+  closeSheet(); S.ym = e.date.slice(0, 7);
+  await change(d => { d.entries = K.upsert(d.entries, e); K.learn(d, e.vendor, e.cat); }, F.id ? '明細を直す' : '明細を追加');
+}
+async function deleteEntry(id) {
+  const e = S.data.entries.find(x => x.id === id); if (!e || !confirmInline('この明細を削除します')) return;
+  closeSheet(); await change(d => { d.entries = d.entries.filter(x => x.id !== id); }, '明細を削除');
+}
+// 確かめ（ダイアログを使わず、2回押しで確定）
+function confirmInline(msg) { const b = $('#sheet [data-del]'); if (b && b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'もう一度押すと削除'; $('#ferr').textContent = msg; return false; } return true; }
+async function showPhoto(el) {
+  try { const b = S.demo ? null : await S.photos.get(el.dataset.phpath, S.pass); if (!b) { el.textContent = '（お試し：写真なし）'; return; } el.innerHTML = `<img src="${URL.createObjectURL(b)}" alt="領収書の写真">`; }
+  catch (e) { el.textContent = '写真を読めませんでした：' + e.message; }
+}
+
+// ---------- 画面：まとめ入力 ----------
+function viewAdd() {
+  const d = S.data, hasKey = !!(d.claude && d.claude.key), hasGas = !!(d.gas && d.gas.url && d.gas.token);
+  return `<h2>まとめ入力</h2>
+  ${reviewBlock()}
+  <div class="card"><h3>📷 領収書をまとめて読む（現金・紙の領収書）</h3>
+    <p class="small muted">机に4〜6枚並べて撮った写真を、何枚でもまとめて選んでください（iPhone の「書類をスキャン」でもOK）。AI が全部読んで一覧にします。黄色の行だけ確認すれば大丈夫です。</p>
+    ${hasKey || S.demo ? `<label class="filebtn">📷 写真を選ぶ（複数OK）<input type="file" id="rfiles" accept="image/*" multiple hidden></label>
+      <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="rkeep" ${d.keepPhotos === false ? '' : 'checked'}> 写真も根拠として保存する（暗号化）</label>
+      <p class="small muted">費用の目安：写真1枚あたり約${YEN_PER_PHOTO}円（Claude の API）。${d.readCost ? `これまでの読み取り：約${Math.round(d.readCost)}円` : ''}</p>` : '<p class="note">使う前に、設定で Claude の API キーを入れてください。<a href="#settings">設定へ</a></p>'}
+    ${readProgress()}
+  </div>
+  <div class="card"><h3>💳 カード明細（CSV）</h3>
+    <p class="small muted">AMEX のサイト（ご利用明細 → ダウンロード → CSV）から明細を落として選ぶだけ。個人カードなので、会社の経費だけチェックして入れます。チェックを外した支払先は「私用」として覚えて、次から最初からチェックなしになります。経費で入れた支払先は次から最初からチェック済み。</p>
+    <label class="f">カードの名前（明細に残す）</label><input type="text" id="ccard" value="${esc(d.lastCard || 'AMEX')}">
+    <label class="filebtn" style="margin-top:8px">💳 CSV を選ぶ<input type="file" id="cfile" accept=".csv,text/csv" hidden></label>
+  </div>
+  <div class="card"><h3>✉️ Gmail の AI の領収書</h3>
+    ${hasGas || S.demo ? `<p class="small muted">毎朝自動で取り込みます（ChatGPT・Claude・Grok・Google AI など）。${d.imports.lastRun ? `最後に取り込んだ日時：${esc(d.imports.lastRun.slice(0, 16).replace('T', ' '))}` : ''}</p><button class="wide" data-gas>今すぐ取り込む</button>` : '<p class="note">最初に1回だけ設定が要ります（5分）。<a href="#settings">設定へ</a></p>'}
+    ${pendingBlock()}
+  </div>
+  <div class="card"><h3>📗 今までの Excel（経費精算集計表）を取り込む</h3>
+    <p class="small muted">前の年の分を入れておくと、前年比のコメントが出せます。各月シートの金額を、その月の1日付けで入れます（日付は不明として扱う）。</p>
+    <label class="f">何年の表？</label><input type="number" id="xyear" value="${Number(S.ym.slice(0, 4))}">
+    <label class="filebtn" style="margin-top:8px">📗 Excel（.xlsx）を選ぶ<input type="file" id="xfile" accept=".xlsx" hidden></label>
+  </div>`;
+}
+function readProgress() {
+  const r = S.read; if (!r) return '';
+  const done = r.items.filter(x => x.status === 'done').length, fail = r.items.filter(x => x.status === 'fail');
+  return `<div class="note">読み取り：${done}/${r.items.length}枚 ${r.running ? '…読み取り中（画面はこのままで）' : '終わり'}${r.cost ? `（約${Math.round(r.cost)}円）` : ''}
+    ${fail.length ? `<br>⚠ 読めなかった写真 ${fail.length}枚：${fail.map(x => esc(x.name) + '（' + esc(x.err) + '）').join('、')}${r.running ? '' : '<br><button data-retry>読めなかった写真をもう一度</button>'}` : ''}</div>`;
+}
+// 確認する一覧（写真・カード明細どちらも）
+function reviewBlock() {
+  const rows = (S.data.imports.draft || []); if (!rows.length) return '';
+  const low = rows.filter(r => r.confidence === 'low' || r.dup), ok = rows.filter(r => !(r.confidence === 'low' || r.dup)), on = rows.filter(r => r.checked).length;
+  const one = r => `<div class="rv ${r.private ? 'dup' : ''} ${r.confidence === 'low' ? 'low' : ''} ${r.dup ? 'dup' : ''}" data-rv="${esc(r.key)}">
+    <div class="top"><input type="checkbox" data-rck ${r.checked ? 'checked' : ''}><b style="flex:1">${esc(r.vendor || '（支払先が読めない）')}</b><b>${yen(r.amount)}</b></div>
+    ${r.note || r.dupNote ? `<div class="small" style="color:#9a3412">${esc([r.note, r.dupNote].filter(Boolean).join(' ／ '))}</div>` : ''}
+    <div class="g"><input type="date" data-rf="date" value="${esc(r.date)}"><input type="number" inputmode="numeric" data-rf="amount" value="${esc(r.amount)}">
+    <input type="text" class="full" data-rf="vendor" value="${esc(r.vendor)}" placeholder="支払先"><select data-rf="cat">${catOpts(r.cat)}</select><input type="number" inputmode="numeric" data-rf="people" value="${esc(r.people || '')}" placeholder="人数（飲食）"></div></div>`;
+  return `<div class="card" style="border:2px solid var(--accent)"><h3>確認して入れる（${rows.length}件・チェック ${on}件）</h3>
+    <p class="small muted">${low.length ? `黄色・薄い行（${low.length}件）だけ見てください。` : ''}読み取りに自信のある ${ok.length} 件は下にまとめてあります。この一覧は暗号化して下書き保存しているので、閉じても消えません。</p>
+    ${low.map(one).join('')}
+    ${ok.length ? `<details ${low.length ? '' : 'open'}><summary class="small">自信のある ${ok.length} 件を見る</summary>${ok.map(one).join('')}</details>` : ''}
+    <div style="display:flex;gap:8px;margin-top:8px"><button class="danger" data-rclear>下書きを捨てる</button><button class="primary" style="flex:1" data-radd>チェックした ${on} 件を入れる</button></div></div>`;
+}
+function pendingBlock() {
+  const p = S.data.imports.pending; if (!p.length) return '';
+  return `<h3 style="margin-top:12px">入れるか選んでください（${p.length}件）</h3><p class="small muted">AI 以外（Apple Music・iCloud・新聞など）や、ドル払いのもの。私用なら「無視」。ドルは円の金額に直してから入れてください。</p>` +
+    p.map(r => `<div class="rv" data-pend="${esc(r.id)}"><div class="top"><b style="flex:1">${esc(r.date)} ${esc(r.vendor)}</b><b>${r.currency && r.currency !== 'JPY' ? esc(r.currency) + ' ' + r.amount : yen(r.amount)}</b></div><div class="small muted">${esc(r.item || '')} ${r.pdfUrl ? `<a href="${esc(r.pdfUrl)}" target="_blank" rel="noopener">PDF</a>` : ''}</div>
+    <div class="g">${r.currency && r.currency !== 'JPY' ? `<input type="number" inputmode="numeric" data-pyen placeholder="円の金額（カード明細の額）" class="full">` : ''}<select data-pcat>${catOpts(r.cat)}</select><div style="display:flex;gap:6px"><button data-pign style="flex:1">無視</button><button class="primary" data-pok style="flex:1">入れる</button></div></div></div>`).join('');
+}
+
+// --- 写真の一括読み取り（多い前提：3枚ずつ並べて送る・429 は待ってやり直し・途中で下書き保存） ---
+async function startRead(files) {
+  if (!files.length) return;
+  const keep = $('#rkeep') ? $('#rkeep').checked : true;
+  if ((S.data.keepPhotos !== false) !== keep) await change(d => { d.keepPhotos = keep; }, '写真の保存の設定', { quiet: true, rerender: false });
+  S.read = { items: [...files].map((f, i) => ({ f, name: f.name || `写真${i + 1}`, status: 'wait' })), running: true, cost: 0, keep };
+  await runRead();
+}
+async function runRead() {
+  const r = S.read; r.running = true; render();
+  let lastSave = Date.now(), unsaved = [];
+  const flush = async () => { if (!unsaved.length) return; const add = unsaved; unsaved = []; await change(d => { d.imports.draft = [...(d.imports.draft || []), ...add]; d.readCost = (d.readCost || 0) + add.reduce((t, x) => t + (x._cost || 0), 0); }, `写真の読み取り ${add.length}件を下書き`, { quiet: true, rerender: false }); };
+  const worker = async () => {
+    for (;;) {
+      const it = r.items.find(x => x.status === 'wait'); if (!it) return; it.status = 'run';
+      try {
+        const rows = await readOne(it, r.keep);
+        it.status = 'done'; unsaved.push(...rows);
+        if (Date.now() - lastSave > 20000 || unsaved.length >= 25) { lastSave = Date.now(); await flush(); }
+      } catch (e) { it.status = 'fail'; it.err = e.message; }
+      renderProgress();
+    }
+  };
+  await Promise.all(Array.from({ length: READ_CONCURRENCY }, worker));
+  await flush(); r.running = false; render();
+  const n = (S.data.imports.draft || []).length; toast(`読み取りが終わりました（確認待ち ${n}件）`);
+}
+function renderProgress() { if (S.view !== 'add') return; const el = main.querySelector('.card .note'); render(); if (el) { /* 再描画で更新 */ } }
+async function readOne(it, keep) {
+  const { blob } = await shrinkImage(it.f, { maxEdge: 2576, maxBytes: 3.5 * 1024 * 1024 });
+  const u8 = new Uint8Array(await blob.arrayBuffer());
+  let photo = '';
+  if (keep && !S.demo) { photo = `${CFG.dir}/photos/${jstToday().slice(0, 7)}/${K.newId()}.json`; await S.photos.put(photo, u8, S.pass); }
+  if (S.demo) { await new Promise(ok => setTimeout(ok, 600)); return demoRead(it.name); }
+  const body = JSON.stringify(R.buildReadRequest(b64(u8)));
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: R.READ_HEADERS(S.data.claude.key), body });
+    if ((res.status === 429 || res.status >= 500) && attempt < 4) { const wait = Number(res.headers.get('retry-after')) || 5 * 2 ** attempt; await new Promise(ok => setTimeout(ok, wait * 1000)); continue; }
+    const j = await res.json().catch(() => null);
+    if (res.status === 401) throw new Error('API キーが違うか無効です（設定で入れ直してください）');
+    if (!res.ok) throw new Error((j && j.error && j.error.message) || `読み取りに失敗（${res.status}）`);
+    const cost = R.usageYen(j.usage); S.read.cost += cost;
+    const rows = R.parseReadResponse(j, S.data);
+    if (!rows.length) throw new Error('領収書が見つかりませんでした');
+    return rows.map((x, i) => ({ ...x, key: `${K.newId()}-${i}`, kind: 'photo', photo, _cost: i === 0 ? cost : 0, dupNote: x.dup ? 'もう入っている明細と同じかも（同じ金額・近い日付）。重ねて入れないなら外す' : '', checked: x.checked && !x.dup }));
+  }
+}
+const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+function reviewEdit(key, field, value) {
+  const r = (S.data.imports.draft || []).find(x => x.key === key); if (!r) return;
+  if (field === 'checked') r.checked = value; else if (field === 'amount' || field === 'people') r[field] = Math.round(Number(value) || 0); else r[field] = K.norm(value);
+  if (field !== 'checked' && r.date && r.amount && r.vendor) { if (r.confidence === 'low') r.confidence = 'medium'; r.checked = true; }
+  S.draftDirty = true; clearTimeout(S.draftT); S.draftT = setTimeout(saveDraft, 4000);
+}
+async function saveDraft() { if (!S.draftDirty) return; S.draftDirty = false; const draft = S.data.imports.draft; await change(d => { d.imports.draft = draft; }, '確認中の一覧を下書き', { quiet: true, rerender: false }); }
+async function addReviewed() {
+  clearTimeout(S.draftT);
+  const rows = S.data.imports.draft || [], pick = rows.filter(r => r.checked), now = new Date().toISOString();
+  const bad = pick.filter(r => K.validEntry({ ...r, vendor: r.vendor || '' }));
+  if (bad.length) { toast(`日付・支払先・金額・費目が足りない行が ${bad.length} 件あります（チェックを外すか直してください）`); return; }
+  const keys = new Set(rows.map(r => r.key));
+  const n = await change(d => {
+    let added = 0, merged = 0;
+    for (const r of pick) {
+      // 写真の領収書がカード明細と同じなら、新しく足さずに根拠（写真）をつける
+      const m = r.kind === 'photo' && r.dup && d.entries.find(e => e.id === r.dup);
+      if (m && !r.forceNew) { if (r.photo) m.photo = m.photo || r.photo; m.people = m.people || r.people || undefined; m.updated = now; merged++; continue; }
+      d.entries.push({ id: K.newId(), date: r.date, vendor: r.vendor, memo: r.memo || '', amount: r.amount, cat: r.cat, people: K.MEAL_CATS.includes(r.cat) && r.people > 0 ? r.people : undefined, src: r.kind === 'card' ? 'card' : 'photo', card: r.card, photo: r.photo || undefined, tax: r.tax || undefined, created: now, updated: now });
+      K.learn(d, r.vendor, r.cat); added++;
+    }
+    // 個人カード：チェックを外したまま入れた行の支払先は「私用」として覚える（次から最初はチェックなし）
+    let priv = 0; for (const r of rows) if (r.kind === 'card' && !r.checked && !r.dup && !/APPLE/i.test(r.vendor)) { K.markPrivate(d, r.vendor); priv++; }
+    d.imports.draft = (d.imports.draft || []).filter(r => !keys.has(r.key));
+    return `${added}件を入れました${priv ? `・私用 ${priv}件は精算から外しました` : ''}${merged ? `（${merged}件はカード明細に写真をつけました）` : ''}`;
+  }, `まとめて ${pick.length}件を追加`, { quiet: true });
+  if (n) toast(n);
+}
+// --- カード明細 ---
+async function readCard(file) {
+  const text = R.decodeCsv(new Uint8Array(await file.arrayBuffer())), p = R.parseCardCsv(text);
+  if (p.error) { toast(p.error); return; }
+  const card = K.norm($('#ccard').value) || 'カード';
+  const drafts = new Set((S.data.imports.draft || []).map(r => `${r.date}|${r.amount}|${r.vendor}`));
+  const rows = R.cardCandidates(p.rows, S.data, card).filter(r => !drafts.has(`${r.date}|${r.amount}|${r.vendor}`))
+    .map(r => ({ ...r, key: K.newId() + r.key, kind: 'card', confidence: r.cat ? 'high' : 'low', dupNote: r.note, note: '' }));
+  await change(d => { d.imports.draft = [...(d.imports.draft || []), ...rows]; d.lastCard = card; }, `カード明細 ${rows.length}行を下書き`, { quiet: true });
+  toast(`カード明細 ${rows.length}行を読みました。上の一覧で、会社の経費だけチェックして入れてください`);
+}
+// --- Gmail（Apps Script） ---
+async function pullGas() {
+  if (S.demo) { await change(d => { K.mergeImports(d, demoGmail()); }, 'Gmail'); return; }
+  const g = S.data.gas; toast('Gmail から取り込み中…（1分くらいかかることがあります）');
+  try {
+    const res = await fetch(`${g.url}?token=${encodeURIComponent(g.token)}&run=1`, { redirect: 'follow' });
+    const j = await res.json(); if (!j.ok) throw new Error(j.error === 'unauthorized' ? '鍵が違います（設定で入れ直してください）' : (j.error || '取り込めませんでした'));
+    const r = await change(d => K.mergeImports(d, j.receipts), 'Gmail の領収書を取り込み', { quiet: true });
+    if (r) toast(`AI のサブスク ${r.added.length}件を入れました${r.pending.length ? `・選ぶもの ${r.pending.length}件` : ''}`);
+  } catch (e) { toast('Gmail から取り込めませんでした：' + e.message); }
+}
+// --- 前の Excel ---
+async function readOldExcel(file) {
+  const year = Number($('#xyear').value); if (!(year > 2000)) { toast('何年の表か入れてください'); return; }
+  try {
+    const sheets = await readXlsx(new Uint8Array(await file.arrayBuffer())), r = K.fromExcel(sheets, year);
+    if (!r.entries.length) { toast('取り込める金額が見つかりませんでした（「N月集計」のシートを探します）'); return; }
+    const had = S.data.entries.filter(e => e.src === 'excel' && K.yearOf(e.date) === year).length;
+    const total = r.entries.reduce((t, e) => t + e.amount, 0);
+    await change(d => { d.entries = d.entries.filter(e => !(e.src === 'excel' && K.yearOf(e.date) === year)).concat(r.entries); }, `${year}年の Excel を取り込み`, { quiet: true });
+    toast(`${year}年の Excel から ${r.entries.length}件（${yen(total)}）を入れました${had ? '（前に取り込んだ分は入れ替え）' : ''}`);
+  } catch (e) { toast('Excel を読めませんでした：' + e.message); }
+}
+
+// ---------- 画面：年間 ----------
+function viewYear() {
+  const y = S.year, s = K.yearSummary(S.data.entries, y), mx = Math.max(1, ...s.months), cm = K.trendComments(S.data.entries, y, { today: jstToday(), sales: Number(S.data.sales[y]) || 0 });
+  const cell = v => v ? `<td>${Math.round(v).toLocaleString('ja-JP')}</td>` : '<td class="z">—</td>';
+  return `<div class="sw"><button data-yr="-1">◀</button><b>${y}年</b><button data-yr="1">▶</button></div>
+  <div class="sum"><div><small>年間合計</small><b>${yen(s.total)}</b></div><div><small>月平均</small><b>${yen(s.avg)}</b></div></div>
+  <div class="card"><h3>傾向コメント</h3>${cm.map(c => `<div class="cm ${c.level}">${c.level === 'warn' ? '⚠ ' : c.level === 'good' ? '✓ ' : ''}${esc(c.text)}</div>`).join('')}</div>
+  <div class="card"><h3>月ごとの合計</h3><div class="bars">${s.months.map((v, i) => `<div class="${i + 1 === s.maxMonth ? 'mx' : ''}" style="height:${Math.round(v / mx * 100)}%" title="${i + 1}月 ${yen(v)}"></div>`).join('')}</div><div class="bl">${s.months.map((_, i) => `<span>${i + 1}</span>`).join('')}</div></div>
+  <div class="tw"><table><thead><tr><th>費目</th>${s.months.map((_, i) => `<th>${i + 1}月</th>`).join('')}<th>年計</th><th>構成比</th></tr></thead><tbody>
+  ${s.rows.map(r => `<tr><td>${r.cat}</td>${r.m.map(cell).join('')}${cell(r.total)}<td>${(r.share * 100).toFixed(1)}%</td></tr>`).join('')}
+  <tr class="tot"><td>合計</td>${s.months.map(cell).join('')}${cell(s.total)}<td>100%</td></tr></tbody></table></div>`;
+}
+
+// ---------- 画面：経理へ ----------
+function viewExport() {
+  const years = [...new Set(S.data.entries.map(e => K.yearOf(e.date)))].sort().reverse(); if (!years.includes(S.year)) years.unshift(S.year);
+  const yl = S.data.entries.filter(e => K.yearOf(e.date) === S.year), noVendor = yl.filter(e => !K.norm(e.vendor) || /内容未記入/.test(e.vendor)).length, noPeople = yl.filter(e => K.MEAL_CATS.includes(e.cat) && !(e.people > 0) && e.src !== 'excel').length;
+  return `<h2>経理に渡す</h2>
+  <div class="card"><label class="f">年</label><select id="eyear">${years.map(y => `<option ${y === S.year ? 'selected' : ''}>${y}</option>`).join('')}</select>
+  <p class="small muted">今の Excel と同じ形（年間サマリー＋1〜12月集計）に、明細（PDF・メールへのリンク付き）と傾向コメントのシートを足した Excel を作ります。経理が月シートを直せば年間サマリーも自動で合います。</p>
+  ${noVendor || noPeople ? `<div class="note">渡す前に：${noVendor ? `支払先が空の明細 ${noVendor}件` : ''}${noVendor && noPeople ? '・' : ''}${noPeople ? `飲食の人数が未入力 ${noPeople}件` : ''}（「月の明細」で「要確認」の印が付いています）</div>` : ''}
+  <button class="primary wide" data-xlsx>📤 Excel をダウンロード（${yl.length}件）</button>
+  <p class="small muted">PDF のリンクは金子さんの Google ドライブ（非公開）を指します。経理の人も開けるようにするには、ドライブの「${esc('経費精算_領収書（自動取込）')}」フォルダを経理の人に「閲覧者」で共有してください。</p></div>
+  <p class="disc">${esc(DISCLAIMER)}</p>`;
+}
+async function downloadXlsx() {
+  const y = S.year, wb = buildWorkbook(S.data.entries, y, { submitter: S.data.submitter || '金子大企', sales: Number(S.data.sales[y]) || 0, today: jstToday() });
+  const u8 = await writeXlsx(wb, { title: `経費精算集計表 ${y}年`, author: S.data.submitter || '' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = fileName(y, jstToday()); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  toast('Excel を作りました');
+}
+
+// ---------- 画面：設定 ----------
+function viewSettings() {
+  const d = S.data, learned = Object.entries(d.learned || {});
+  return `<h2>設定</h2>
+  <div class="card"><h3>Claude の API キー（写真の読み取り）</h3>
+    <p class="small muted">${d.claude && d.claude.key ? '✅ 入っています（合言葉で暗号化して保存）。' : '未設定。'}<a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">API キーを作る</a> → 「sk-ant-」で始まる文字を貼ってください。写真は読み取りのときだけ Anthropic に送られます。</p>
+    <input type="password" id="skey" autocomplete="off" placeholder="sk-ant-…"><button class="wide" data-skey style="margin-top:6px">保存</button></div>
+  <div class="card"><h3>Gmail の自動取り込み（Apps Script）</h3>
+    <p class="small muted">${d.gas && d.gas.url ? '✅ 設定済み。' : '未設定。'}手順は <a href="https://github.com/daikikaneko1/kaneko-roumu-app#gmail-の自動取り込みの設定5分最初の1回だけ" target="_blank" rel="noopener">README</a> にあります（1回だけ・5分）。</p>
+    <label class="f">ウェブアプリの URL</label><input type="url" id="gurl" value="${esc(d.gas ? d.gas.url : '')}" placeholder="https://script.google.com/macros/s/…/exec">
+    <label class="f">鍵（実行ログに出た長い文字）</label><input type="password" id="gtok" autocomplete="off" placeholder="${d.gas && d.gas.token ? '（入っています。変えるときだけ）' : ''}">
+    <button class="wide" data-sgas style="margin-top:6px">保存</button></div>
+  <div class="card"><h3>そのほか</h3>
+    <label class="f">提出者（Excel に出る名前）</label><input type="text" id="ssub" value="${esc(d.submitter || '')}">
+    <label class="f">${S.year}年の売上（任意・入れると「売上に対する経費率」も出します）</label><input type="number" inputmode="numeric" id="ssales" value="${esc(d.sales[S.year] || '')}">
+    <button class="wide" data-sother style="margin-top:6px">保存</button></div>
+  <div class="card"><h3>自動振り分けで覚えた支払先（${learned.length}）</h3>
+    <p class="small muted">明細で費目を選ぶと、同じ支払先は次からその費目になります。ことばを足すこともできます。</p>
+    <div style="display:flex;gap:6px"><input type="text" id="rword" placeholder="ことば（例：〇〇ゴルフ）"><select id="rcat" style="max-width:140px">${catOpts('', false)}</select><button data-radd2>足す</button></div>
+    ${(d.rules || []).map((r, i) => `<div class="ent" style="cursor:default"><div class="n">「${esc(r.word)}」→ ${esc(r.cat)}</div><button data-rdel="${i}">外す</button></div>`).join('')}
+    <details><summary class="small">覚えた支払先を見る</summary>${learned.slice(0, 400).map(([k, c]) => `<div class="ent" style="cursor:default"><div class="n">${esc(k)} → ${esc(c)}</div><button data-ldel="${esc(k)}">忘れる</button></div>`).join('')}</details></div>
+  <div class="card"><button class="wide" data-logout>この端末からログアウト（パトロール履歴もログアウトします）</button></div>
+  <p class="disc">${esc(DISCLAIMER)}</p>`;
+}
+
+// ---------- 全体 ----------
+function render() {
+  for (const a of document.querySelectorAll('nav a')) a.classList.toggle('on', a.dataset.nav === S.view);
+  const v = { month: viewMonth, add: viewAdd, year: viewYear, export: viewExport, settings: viewSettings }[S.view] || viewMonth;
+  main.innerHTML = v();
+}
+function sheet(html) { const s = $('#sheet'); s.innerHTML = `<div class="box">${html}<p><button data-close class="wide">閉じる</button></p></div>`; s.hidden = false; }
+function closeSheet() { $('#sheet').hidden = true; $('#sheet').innerHTML = ''; }
+const addYm = (ym, n) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5) - 1 + n, 1)).toISOString().slice(0, 7);
+window.addEventListener('hashchange', () => { S.view = location.hash.slice(1) || 'month'; render(); window.scrollTo(0, 0); });
+document.addEventListener('click', async ev => {
+  const t = ev.target.closest('button,[data-ent],.chip'); if (!t) return;
+  const D = t.dataset;
+  if (D.close !== undefined) return closeSheet();
+  if (D.ym) { S.ym = addYm(S.ym, Number(D.ym)); return render(); }
+  if (D.yr) { S.year += Number(D.yr); return render(); }
+  if (D.new !== undefined) return entryForm(null);
+  if (D.ent) return entryForm(S.data.entries.find(e => e.id === D.ent));
+  if (D.cat && t.closest('#fcats')) return pickCat(D.cat);
+  if (D.save !== undefined) return saveEntry();
+  if (D.del !== undefined) return deleteEntry(S.form.id);
+  if (D.retry !== undefined) { for (const it of S.read.items) if (it.status === 'fail') it.status = 'wait'; return runRead(); }
+  if (D.radd !== undefined) return addReviewed();
+  if (D.rclear !== undefined) { if (t.dataset.armed !== '1') { t.dataset.armed = '1'; t.textContent = 'もう一度押すと捨てます'; return; } return change(d => { d.imports.draft = []; }, '下書きを捨てる'); }
+  if (D.gas !== undefined) { t.disabled = true; return pullGas(); }
+  if (D.pok !== undefined || D.pign !== undefined) {
+    const box = t.closest('[data-pend]'), id = box.dataset.pend, cat = box.querySelector('[data-pcat]').value, yenIn = box.querySelector('[data-pyen]');
+    if (D.pign !== undefined) return change(d => { K.ignorePending(d, id); }, 'Gmail の候補を無視');
+    if (!cat) return toast('費目を選んでください');
+    if (yenIn && !(Number(yenIn.value) > 0)) return toast('円の金額を入れてください');
+    return change(d => { const p = d.imports.pending.find(x => x.id === id); if (p && yenIn) { p.memo = `${p.currency} ${p.amount}`; p.amount = Math.round(Number(yenIn.value)); p.currency = 'JPY'; } K.acceptPending(d, id, cat); }, 'Gmail の候補を入れる');
+  }
+  if (D.xlsx !== undefined) return downloadXlsx();
+  if (D.skey !== undefined) { const k = $('#skey').value.trim(); if (!/^sk-ant-/.test(k)) return toast('sk-ant- で始まるキーを貼ってください'); return change(d => { d.claude = { key: k }; }, 'API キーを保存'); }
+  if (D.sgas !== undefined) { const u = $('#gurl').value.trim(), tk = $('#gtok').value.trim(); if (u && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)) return toast('URL は https://script.google.com/macros/s/…/exec の形です'); return change(d => { d.gas = { url: u, token: tk || (d.gas && d.gas.token) || '' }; }, 'Gmail の設定'); }
+  if (D.sother !== undefined) return change(d => { d.submitter = K.norm($('#ssub').value) || '金子大企'; const v = Number($('#ssales').value); if (v > 0) d.sales[S.year] = v; else delete d.sales[S.year]; }, '設定');
+  if (D.radd2 !== undefined) { const w = K.norm($('#rword').value), c = $('#rcat').value; if (w.length < 2) return toast('2文字以上のことばを入れてください'); return change(d => { d.rules = [...(d.rules || []).filter(r => r.word !== w), { word: w, cat: c }]; }, '振り分けのことばを追加'); }
+  if (D.rdel !== undefined) return change(d => { d.rules.splice(Number(D.rdel), 1); }, '振り分けのことばを外す');
+  if (D.ldel !== undefined) return change(d => { delete d.learned[D.ldel]; }, '覚えた支払先を忘れる');
+  if (D.logout !== undefined) { await forget(); location.reload(); }
+});
+document.addEventListener('change', async ev => {
+  const t = ev.target;
+  if (t.id === 'rfiles') return startRead(t.files);
+  if (t.id === 'cfile' && t.files[0]) return readCard(t.files[0]);
+  if (t.id === 'xfile' && t.files[0]) return readOldExcel(t.files[0]);
+  if (t.id === 'eyear') { S.year = Number(t.value); return render(); }
+  const rv = t.closest('[data-rv]');
+  if (rv) { if (t.matches('[data-rck]')) reviewEdit(rv.dataset.rv, 'checked', t.checked); else if (t.dataset.rf) reviewEdit(rv.dataset.rv, t.dataset.rf, t.value); }
+});
+document.addEventListener('input', ev => { if (ev.target.id === 'fvendor' || ev.target.id === 'fmemo') vendorTyped(); });
+window.addEventListener('beforeunload', ev => { if ((S.read && S.read.running) || S.draftDirty) { ev.preventDefault(); ev.returnValue = ''; } });
+
+// ---------- お試し（架空のデータ） ----------
+function demoData() {
+  const d = K.DEFAULT_DATA(), y = Number(jstToday().slice(0, 4)), E = (m, day, vendor, amount, cat, x = {}) => d.entries.push({ id: K.newId(), date: `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`, vendor, amount, cat, src: 'manual', ...x });
+  for (let m = 1; m <= Number(jstToday().slice(5, 7)); m++) {
+    E(m, 3, 'サンプル石油 〇〇SS', 9000 + m * 300, '旅費交通費'); E(m, 8, '△△カントリー倶楽部', 30000 + (m % 3) * 12000, '接待交際費', { people: 4, party: '架空建設' });
+    E(m, 12, '寿司 架空', m === 8 ? 120000 : 28000, '接待交際費', { people: 3 }); E(m, 15, 'ChatGPT（OpenAI）', 3000, '通信費', { src: 'gmail', ai: true, receipt: { pdfUrl: '', mailUrl: '' } });
+    E(m, 20, 'カフェ 架空', 1800, '会議費', { people: 2 }); if (m % 4 === 0) E(m, 25, 'ホームセンター架空', 8800, '消耗品費');
+  }
+  d.imports.pending.push({ id: 'demo-p1', date: `${y}-${jstToday().slice(5, 7)}-10`, vendor: 'Apple Music（Apple）', item: 'Apple Music 個人', amount: 1180, currency: 'JPY', cat: '' });
+  return d;
+}
+function demoRead(name) { const t = jstToday(); return [
+  { key: K.newId(), kind: 'photo', date: t, vendor: '架空食堂', amount: 3200, tax: 290, memo: '定食×3', payment: '現金', people: 3, cat: '会議費', confidence: 'high', note: '', checked: true },
+  { key: K.newId(), kind: 'photo', date: '', vendor: 'コンビニ架空', amount: 0, tax: 0, memo: '', payment: '不明', people: 0, cat: '', confidence: 'low', note: `${name}：金額が切れている`, checked: false }]; }
+function demoGmail() { const t = jstToday(); return [{ id: 'demo-g' + Date.now(), date: t, vendor: 'Claude（Anthropic）', item: 'Claude Max', amount: 20000, tax: 1818, currency: 'JPY', orderNo: 'DEMO', pdfUrl: '', mailUrl: '' }]; }
+
+// ---------- ログイン（パトロール履歴と同じ合言葉・同じ「この端末で覚える」） ----------
+const REM = 'patrol-remember', IDB = 'kaneko-patrol', subtle = crypto.subtle;
+const idb = mode => new Promise((ok, ng) => { const r = indexedDB.open(IDB, 1); r.onupgradeneeded = () => r.result.createObjectStore('keys'); r.onerror = () => ng(r.error); r.onsuccess = () => ok(r.result.transaction('keys', mode).objectStore('keys')); });
+const idbReq = q => new Promise((ok, ng) => { q.onsuccess = () => ok(q.result); q.onerror = () => ng(q.error); });
+async function deviceKey(create) {
+  let k = await idbReq((await idb('readonly')).get('device')).catch(() => null);
+  if (!k && create) { k = await subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); await idbReq((await idb('readwrite')).put(k, 'device')); }
+  return k;
+}
+const bb = u => btoa(String.fromCharCode(...new Uint8Array(u))), unb = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function rememberPass(pass) { try { const k = await deviceKey(true), iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(pass)); localStorage.setItem(REM, JSON.stringify({ v: 1, iv: bb(iv), ct: bb(ct) })); } catch (e) { localStorage.removeItem(REM); } }
+async function recallPass() { try { const r = JSON.parse(localStorage.getItem(REM) || 'null'); if (!r) return null; const k = await deviceKey(false); if (!k) return null; return new TextDecoder().decode(await subtle.decrypt({ name: 'AES-GCM', iv: unb(r.iv) }, k, unb(r.ct))); } catch (e) { return null; } }
+async function forget() { localStorage.removeItem(REM); sessionStorage.removeItem('patrol-session'); try { await idbReq((await idb('readwrite')).delete('device')); } catch (e) { /* なければよい */ } }
+
+async function start() {
+  $('#nav').hidden = false; main.innerHTML = '<p>読み込み中…</p>'; await load();
+  S.ym = jstToday().slice(0, 7); S.year = Number(S.ym.slice(0, 4)); S.view = location.hash.slice(1) || 'month';
+  $('#status').textContent = statusText(); render();
+}
+function login(msg = '') {
+  $('#nav').hidden = true;
+  main.innerHTML = `<div class="login card"><h2>🔒 経費精算（補助）</h2><p class="muted">パトロール履歴と同じ合言葉です。この端末では次から入れなくて大丈夫です。</p><form id="lf"><input type="password" id="pw" autocomplete="current-password" placeholder="合言葉"><p style="color:var(--ng)">${esc(msg)}</p><button class="primary wide">ひらく</button></form><p class="small"><a href="?demo=1">お試し表示（架空のデータ）</a></p></div>`;
+  $('#lf').addEventListener('submit', async ev => {
+    ev.preventDefault(); const pass = $('#pw').value.trim(); main.querySelector('button').disabled = true;
+    const token = await decryptSecret(CFG.encToken, pass).catch(() => null);
+    if (!token) { login('合言葉が違います'); return; }
+    S.pass = pass; S.token = token; await rememberPass(pass);
+    try { await start(); } catch (e) { login(e.auth ? '鍵の期限切れかもしれません' : e.message); }
+  });
+}
+(async () => {
+  if (S.demo) { await start(); return; }
+  const pass = await recallPass();
+  if (pass) {
+    const token = await decryptSecret(CFG.encToken, pass).catch(() => null);
+    if (!token) { await forget(); login('合言葉が変わりました。もう一度入れてください。'); return; }
+    S.pass = pass; S.token = token;
+    try { await start(); return; } catch (e) { login(e.auth ? '鍵の期限切れかもしれません' : '読み込めませんでした：' + e.message); return; }
+  }
+  login();
+})();
