@@ -113,13 +113,14 @@ function viewAdd() {
   const d = S.data, hasKey = !!(d.claude && d.claude.key), hasGas = !!(d.gas && d.gas.url && d.gas.token);
   return `<h2>まとめ入力</h2>
   ${reviewBlock()}
-  <div class="card"><h3>📷 領収書をまとめて読む（現金・紙の領収書）</h3>
-    <p class="small muted">机に4〜6枚並べて撮った写真を、何枚でもまとめて選んでください（iPhone の「書類をスキャン」でもOK）。AI が全部読んで一覧にします。黄色の行だけ確認すれば大丈夫です。</p>
-    ${hasKey || S.demo ? `<label class="filebtn">📷 写真を選ぶ（複数OK）<input type="file" id="rfiles" accept="image/*" multiple hidden></label>
-      <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="rkeep" ${d.keepPhotos === false ? '' : 'checked'}> 写真も根拠として保存する（暗号化）</label>
+  <div class="card"><h3>📷 領収書をまとめて読む（紙の写真・PDF）</h3>
+    <p class="small muted">机に4〜6枚並べて撮った写真を、何枚でもまとめて選んでください（iPhone の「書類をスキャン」でもOK）。メールやサイトでもらった領収書の PDF もここで一緒に選べます。AI が全部読んで一覧にします。黄色の行だけ確認すれば大丈夫です。</p>
+    ${hasKey || S.demo ? `<label class="filebtn">📷 写真・PDF を選ぶ（複数OK）<input type="file" id="rfiles" accept="image/*,application/pdf,.pdf" multiple hidden></label>
+      <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="rkeep" ${d.keepPhotos === false ? '' : 'checked'}> 写真・PDF も根拠として保存する（暗号化）</label>
       <p class="small muted">費用の目安：写真1枚あたり約${YEN_PER_PHOTO}円（Claude の API）。${d.readCost ? `これまでの読み取り：約${Math.round(d.readCost)}円` : ''}</p>` : '<p class="note">使う前に、設定で Claude の API キーを入れてください。<a href="#settings">設定へ</a></p>'}
     ${readProgress()}
   </div>
+  ${bulkCard()}
   <div class="card"><h3>📱 携帯料金（ドコモの請求書 PDF）</h3>
     <p class="small muted">My docomo の「料金・明細」から請求書（料金明細）を PDF で保存して選ぶだけ。何か月分でもまとめて選べます。AI が請求額を読んで「通信費」で下の確認一覧に入れます。PDF は根拠として暗号化して保存します。</p>
     <label class="f">仕事で使っている割合（請求額に掛けます）</label><div style="display:flex;gap:6px;align-items:center"><input type="number" inputmode="numeric" id="pratio" min="1" max="100" value="${esc(d.phoneRatio || 100)}" style="max-width:110px"><b>%</b></div>
@@ -199,12 +200,14 @@ async function runRead() {
 }
 function renderProgress() { if (S.view !== 'add') return; const el = main.querySelector('.card .note'); render(); if (el) { /* 再描画で更新 */ } }
 async function readOne(it, keep) {
-  const { blob } = await shrinkImage(it.f, { maxEdge: 2576, maxBytes: 3.5 * 1024 * 1024 });
-  const u8 = new Uint8Array(await blob.arrayBuffer());
+  const isPdf = it.f.type === 'application/pdf' || /\.pdf$/i.test(it.f.name || '');
+  if (isPdf && it.f.size > 20 * 1024 * 1024) throw new Error('PDF が大きすぎます（20MB まで）');
+  const u8 = isPdf ? new Uint8Array(await it.f.arrayBuffer()) : new Uint8Array(await (await shrinkImage(it.f, { maxEdge: 2576, maxBytes: 3.5 * 1024 * 1024 })).blob.arrayBuffer());
+  const mime = isPdf ? 'application/pdf' : 'image/jpeg';
   let photo = '';
-  if (keep && !S.demo) { photo = `${CFG.dir}/photos/${jstToday().slice(0, 7)}/${K.newId()}.json`; await S.photos.put(photo, u8, S.pass); }
+  if (keep && !S.demo) { photo = `${CFG.dir}/photos/${jstToday().slice(0, 7)}/${K.newId()}.json`; await S.photos.put(photo, u8, S.pass, mime); }
   if (S.demo) { await new Promise(ok => setTimeout(ok, 600)); return demoRead(it.name); }
-  const body = JSON.stringify(R.buildReadRequest(b64(u8)));
+  const body = JSON.stringify(R.buildReadRequest(b64(u8), mime));
   for (let attempt = 0; ; attempt++) {
     const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: R.READ_HEADERS(S.data.claude.key), body });
     if ((res.status === 429 || res.status >= 500) && attempt < 4) { const wait = Number(res.headers.get('retry-after')) || 5 * 2 ** attempt; await new Promise(ok => setTimeout(ok, wait * 1000)); continue; }
@@ -214,8 +217,52 @@ async function readOne(it, keep) {
     const cost = R.usageYen(j.usage); S.read.cost += cost;
     const rows = R.parseReadResponse(j, S.data);
     if (!rows.length) throw new Error('領収書が見つかりませんでした');
-    return rows.map((x, i) => ({ ...x, key: `${K.newId()}-${i}`, kind: 'photo', photo, _cost: i === 0 ? cost : 0, dupNote: x.dup ? 'もう入っている明細と同じかも（同じ金額・近い日付）。重ねて入れないなら外す' : '', checked: x.checked && !x.dup }));
+    return rows.map((x, i) => ({ ...x, key: `${K.newId()}-${i}`, kind: 'photo', photo, photoMime: isPdf ? mime : undefined, _cost: i === 0 ? cost : 0, dupNote: x.dup ? 'もう入っている明細と同じかも（同じ金額・近い日付）。重ねて入れないなら外す' : '', checked: x.checked && !x.dup }));
   }
+}
+// --- 同じ領収書をまとめて入れる（駐車場など）：支払先・金額・費目を1回入れて、日付をカレンダーでタップ ---
+function bulkState() {
+  if (!S.bulk) { const t = (S.data.templates || [])[0] || {}; S.bulk = { ym: S.ym, days: new Set(), amt: {}, vendor: t.vendor || '', amount: t.amount || '', cat: t.cat || '', memo: t.memo || '' }; }
+  return S.bulk;
+}
+function bulkCard() {
+  const B = bulkState(), [y, m] = B.ym.split('-').map(Number), first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(), n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const tpl = S.data.templates || [], cat = B.cat || (B.vendor ? K.suggest(B.vendor, B.memo, S.data).cat : '');
+  const have = new Set(S.data.entries.filter(e => B.vendor && e.vendor === K.norm(B.vendor) && e.date.startsWith(B.ym)).map(e => Number(e.date.slice(8))));
+  const cells = [...Array(first).fill('<span></span>'), ...Array.from({ length: n }, (_, i) => { const d = i + 1; return `<button type="button" class="day ${B.days.has(d) ? 'on' : ''} ${have.has(d) ? 'had' : ''}" data-bday="${d}">${d}</button>`; })].join('');
+  const days = [...B.days].sort((a, b) => a - b), tot = days.reduce((t, d) => t + (Number(B.amt[d] ?? B.amount) || 0), 0);
+  return `<div class="card"><h3>🅿️ 同じ領収書をまとめて入れる（駐車場など）</h3>
+    <p class="small muted">支払先・金額・費目を1回入れて、日付をカレンダーでタップするだけ。日によって金額が違うときは下の一覧で直せます。</p>
+    ${tpl.length ? `<div class="chips">${tpl.map((t, i) => `<button type="button" class="chip" data-btpl="${i}">${esc(t.vendor)} ${yen(t.amount)}</button>`).join('')}</div>` : ''}
+    <label class="f">支払先</label><input type="text" id="bvendor" list="vendors" value="${esc(B.vendor)}" placeholder="例：〇〇パーキング">
+    <div style="display:flex;gap:8px"><div style="flex:1"><label class="f">1枚の金額（円）</label><input type="number" inputmode="numeric" id="bamount" value="${esc(B.amount)}"></div>
+    <div style="flex:1"><label class="f">費目</label><select id="bcat">${catOpts(cat)}</select></div></div>
+    <label class="f">内容・メモ（任意。例：社用車の駐車）</label><input type="text" id="bmemo" value="${esc(B.memo)}">
+    <div class="sw" style="margin-top:10px"><button type="button" data-bym="-1">◀</button><b>${y}年${m}月</b><button type="button" data-bym="1">▶</button></div>
+    <div class="cal">${'日月火水木金土'.split('').map(w => `<span class="w">${w}</span>`).join('')}${cells}</div>
+    ${have.size ? '<p class="small muted">点線の日：同じ支払先がもう入っている日</p>' : ''}
+    ${days.length ? `<div style="margin-top:8px">${days.map(d => `<div style="display:flex;align-items:center;gap:8px;margin:4px 0"><b style="min-width:56px">${m}/${d}</b><input type="number" inputmode="numeric" data-bamt="${d}" value="${esc(B.amt[d] ?? B.amount)}"></div>`).join('')}</div>` : ''}
+    <button class="primary wide" style="margin-top:8px" data-bsave ${days.length ? '' : 'disabled'}>${days.length ? `${days.length}件（${yen(tot)}）を入れる` : '日付をタップしてください'}</button>
+  </div>`;
+}
+async function bulkSave() {
+  const B = bulkState(), vendor = K.norm(B.vendor), cat = $('#bcat') ? $('#bcat').value : B.cat, memo = K.norm(B.memo), now = new Date().toISOString();
+  const days = [...B.days].sort((a, b) => a - b);
+  if (!vendor) return toast('支払先を入れてください'); if (!cat) return toast('費目を選んでください');
+  const rows = days.map(d => ({ date: `${B.ym}-${String(d).padStart(2, '0')}`, amount: Math.round(Number(B.amt[d] ?? B.amount) || 0) }));
+  if (rows.some(r => !(r.amount > 0))) return toast('金額が入っていない日があります');
+  const res = await change(dd => {
+    let added = 0, skip = 0;
+    for (const r of rows) {
+      if (dd.entries.some(e => e.date === r.date && e.vendor === vendor && Number(e.amount) === r.amount)) { skip++; continue; }
+      dd.entries.push({ id: K.newId(), date: r.date, vendor, memo, amount: r.amount, cat, src: 'manual', created: now, updated: now }); added++;
+    }
+    K.learn(dd, vendor, cat);
+    const t = { vendor, amount: Math.round(Number(B.amount) || 0), cat, memo };
+    dd.templates = [t, ...(dd.templates || []).filter(x => !(x.vendor === vendor && x.amount === t.amount))].slice(0, 6);
+    return `${added}件を入れました${skip ? `（同じ日・同じ金額がもう入っていた ${skip}件は飛ばしました）` : ''}`;
+  }, `${vendor} ${rows.length}件をまとめて追加`, { quiet: true });
+  if (res) { B.days = new Set(); B.amt = {}; toast(res); render(); }
 }
 // --- 携帯料金の PDF（1件ずつ順に。PDF は根拠として暗号化して保存） ---
 async function readPhones(files) {
@@ -291,7 +338,7 @@ async function addReviewed() {
     for (const r of pick) {
       // 写真の領収書がカード明細と同じなら、新しく足さずに根拠（写真）をつける
       const m = r.kind === 'photo' && r.dup && d.entries.find(e => e.id === r.dup);
-      if (m && !r.forceNew) { if (r.photo) m.photo = m.photo || r.photo; m.people = m.people || r.people || undefined; m.updated = now; merged++; continue; }
+      if (m && !r.forceNew) { if (r.photo && !m.photo) { m.photo = r.photo; m.photoMime = r.photoMime || undefined; } m.people = m.people || r.people || undefined; m.updated = now; merged++; continue; }
       d.entries.push({ id: K.newId(), date: r.date, vendor: r.vendor, memo: r.memo || '', amount: r.amount, cat: r.cat, people: K.MEAL_CATS.includes(r.cat) && r.people > 0 ? r.people : undefined, src: r.kind === 'card' ? 'card' : r.kind === 'phone' ? 'phone' : 'photo', card: r.card, photo: r.photo || undefined, photoMime: r.photoMime || undefined, tax: r.tax || undefined, created: now, updated: now });
       K.learn(d, r.vendor, r.cat); added++;
     }
@@ -419,6 +466,10 @@ document.addEventListener('click', async ev => {
   if (D.retry !== undefined) { for (const it of S.read.items) if (it.status === 'fail') it.status = 'wait'; return runRead(); }
   if (D.radd !== undefined) return addReviewed();
   if (D.rclear !== undefined) { if (t.dataset.armed !== '1') { t.dataset.armed = '1'; t.textContent = 'もう一度押すと捨てます'; return; } S.edits.clear(); return change(d => { d.imports.draft = []; }, '下書きを捨てる'); }
+  if (D.bday !== undefined) { const B = bulkState(), d = Number(D.bday); if (B.days.has(d)) B.days.delete(d); else B.days.add(d); return render(); }
+  if (D.bym !== undefined) { const B = bulkState(); B.ym = addYm(B.ym, Number(D.bym)); B.days = new Set(); B.amt = {}; return render(); }
+  if (D.btpl !== undefined) { const t = (S.data.templates || [])[Number(D.btpl)]; if (t) Object.assign(bulkState(), { vendor: t.vendor, amount: t.amount, cat: t.cat, memo: t.memo || '' }); return render(); }
+  if (D.bsave !== undefined) { t.disabled = true; return bulkSave(); }
   if (D.gas !== undefined) { t.disabled = true; return pullGas(); }
   if (D.pok !== undefined || D.pign !== undefined) {
     const box = t.closest('[data-pend]'), id = box.dataset.pend, cat = box.querySelector('[data-pcat]').value, yenIn = box.querySelector('[data-pyen]');
@@ -447,7 +498,19 @@ document.addEventListener('change', async ev => {
   const rv = t.closest('[data-rv]');
   if (rv) { if (t.matches('[data-rck]')) reviewEdit(rv.dataset.rv, 'checked', t.checked); else if (t.dataset.rf) reviewEdit(rv.dataset.rv, t.dataset.rf, t.value); }
 });
-document.addEventListener('input', ev => { if (ev.target.id === 'fvendor' || ev.target.id === 'fmemo') vendorTyped(); });
+document.addEventListener('input', ev => {
+  const t = ev.target;
+  if (t.id === 'fvendor' || t.id === 'fmemo') return vendorTyped();
+  if (S.bulk && ['bvendor', 'bamount', 'bmemo', 'bcat'].includes(t.id)) {
+    const B = S.bulk; B[t.id.slice(1)] = t.value;
+    if (t.id === 'bvendor' && !B.catTouched) { const c = K.suggest(t.value, B.memo, S.data).cat; if (c && $('#bcat')) { $('#bcat').value = c; B.cat = c; } }
+    if (t.id === 'bcat') B.catTouched = true;
+    if (t.id === 'bamount') { for (const el of document.querySelectorAll('[data-bamt]')) if (S.bulk.amt[el.dataset.bamt] === undefined) el.value = t.value; bulkButton(); }
+    return;
+  }
+  if (S.bulk && t.dataset.bamt) { S.bulk.amt[t.dataset.bamt] = t.value; bulkButton(); }
+});
+function bulkButton() { const B = S.bulk, b = $('[data-bsave]'); if (!b || !B.days.size) return; const tot = [...B.days].reduce((s, d) => s + (Number(B.amt[d] ?? B.amount) || 0), 0); b.textContent = `${B.days.size}件（${yen(tot)}）を入れる`; }
 window.addEventListener('beforeunload', ev => { if ((S.read && S.read.running) || S.draftDirty) { ev.preventDefault(); ev.returnValue = ''; } });
 
 // ---------- お試し（架空のデータ） ----------
