@@ -6,6 +6,10 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#2b3a55">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="社長メニュー">
+<link rel="manifest" href="home.webmanifest">
+<link rel="apple-touch-icon" href="icons/home-180.png">
 <title>パトロール履歴</title>
 <style>
 :root{--bg:#f3f5f8;--ink:#1f2937;--mut:#6b7686;--line:#e2e7ee;--navy:#2b3a55;--ok:#1f8a4c;--ng:#d1453b;--warn:#fdecea;--card:#fff;--accent:#e8790c}
@@ -45,7 +49,7 @@ textarea{font:inherit;width:100%;border:1px solid #cdd5df;border-radius:10px;pad
 </style>
 </head>
 <body>
-<header><b>パトロール履歴</b><small id="status"></small></header>
+<header><b>パトロール履歴</b><span style="display:flex;align-items:center;gap:10px"><small id="status"></small><a href="home.html" style="color:#fff;font-size:13px;text-decoration:none;border:1px solid rgba(255,255,255,.5);border-radius:8px;padding:4px 8px;white-space:nowrap">🏠 ホーム</a></span></header>
 <main id="main"><p>読み込み中…</p></main>
 <nav id="nav" hidden><a href="#month" data-nav="month"><span>📋</span>今月</a><a href="#year" data-nav="year"><span>📅</span>年度</a><a href="#notes" data-nav="notes"><span>💡</span>気づき</a><a href="#check" data-nav="check"><span>🔍</span>除外チェック</a><a href="#settings" data-nav="settings"><span>⚙️</span>設定</a></nav>
 <div id="sheet" hidden></div>
