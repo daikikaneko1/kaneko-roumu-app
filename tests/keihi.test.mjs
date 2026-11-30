@@ -138,3 +138,13 @@ test('携帯料金 PDF の読み取り結果：業務割合・端末代・二重
   r = R.parsePhoneResponse(res({}), d, 100);
   assert.equal(r.dup, 'x1'); assert.equal(r.checked, false);
 });
+
+test('領収書 PDF：中身で PDF と判定し、document ブロックで送る', async () => {
+  const R = await import('../keihi-read.js');
+  const pdf = new TextEncoder().encode('%PDF-1.4\n...'), jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
+  assert.equal(R.isPdfBytes(pdf), true); assert.equal(R.isPdfBytes(jpg), false); assert.equal(R.isPdfBytes(new Uint8Array()), false);
+  const req = R.buildReadRequest('JVBERi0=', 'application/pdf'), c = req.messages[0].content;
+  assert.equal(c[0].type, 'document'); assert.equal(c[0].source.media_type, 'application/pdf'); assert.equal(c[1].type, 'text');
+  assert.equal(R.buildReadRequest('AAAA').messages[0].content[0].type, 'image');
+  assert.ok(req.output_config.format.schema);
+});
