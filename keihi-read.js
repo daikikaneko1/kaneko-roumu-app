@@ -102,6 +102,8 @@ export function buildReadRequest(b64, mediaType = 'image/jpeg') {
     messages: [{ role: 'user', content: [mediaType === 'application/pdf' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64 } } : { type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } }, { type: 'text', text: PROMPT }] }],
   };
 }
+// 中身の先頭で PDF か判定（iPhone ではファイル名や種類が空のことがあるため）
+export const isPdfBytes = u8 => u8 && u8.length > 4 && u8[0] === 0x25 && u8[1] === 0x50 && u8[2] === 0x44 && u8[3] === 0x46; // %PDF
 export const READ_HEADERS = apiKey => ({ 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' });
 // 返事 → 読み取った領収書（費目は：前に選んだ支払先 → 辞書 → Claude の案 の順）
 export function parseReadResponse(res, data) {

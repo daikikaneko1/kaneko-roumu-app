@@ -126,7 +126,8 @@ function viewAdd() {
   ${reviewBlock()}
   <div class="card"><h3>📷 領収書をまとめて読む（紙の写真・PDF）</h3>
     <p class="small muted">机に4〜6枚並べて撮った写真を、何枚でもまとめて選んでください（iPhone の「書類をスキャン」でもOK）。メールやサイトでもらった領収書の PDF もここで一緒に選べます。AI が全部読んで一覧にします。黄色の行だけ確認すれば大丈夫です。</p>
-    ${hasKey || S.demo ? `<label class="filebtn">📷 写真・PDF を選ぶ（複数OK）<input type="file" id="rfiles" accept="image/*,application/pdf,.pdf" multiple hidden></label>
+    ${hasKey || S.demo ? `<div style="display:flex;gap:8px"><label class="filebtn" style="flex:1">📷 写真を選ぶ<input type="file" id="rfiles" accept="image/*" multiple hidden></label><label class="filebtn" style="flex:1">📄 PDF を選ぶ<input type="file" id="rpdfs" accept="application/pdf,.pdf" multiple hidden></label></div>
+      <p class="small muted" style="margin:4px 0 0">PDF は「ファイル」アプリやメールで保存した領収書。どちらも複数まとめて選べます。</p>
       <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="rkeep" ${d.keepPhotos === false ? '' : 'checked'}> 写真・PDF も根拠として保存する（暗号化）</label>
       <p class="small muted">費用の目安：写真1枚あたり約${YEN_PER_PHOTO}円（Claude の API）。${d.readCost ? `これまでの読み取り：約${Math.round(d.readCost)}円` : ''}</p>` : '<p class="note">使う前に、設定で Claude の API キーを入れてください。<a href="#settings">設定へ</a></p>'}
     ${readProgress()}
@@ -211,9 +212,13 @@ async function runRead() {
 }
 function renderProgress() { if (S.view !== 'add') return; const el = main.querySelector('.card .note'); render(); if (el) { /* 再描画で更新 */ } }
 async function readOne(it, keep) {
-  const isPdf = it.f.type === 'application/pdf' || /\.pdf$/i.test(it.f.name || '');
+  const head = new Uint8Array(await it.f.slice(0, 8).arrayBuffer());
+  const isPdf = R.isPdfBytes(head) || it.f.type === 'application/pdf';
   if (isPdf && it.f.size > 20 * 1024 * 1024) throw new Error('PDF が大きすぎます（20MB まで）');
-  const u8 = isPdf ? new Uint8Array(await it.f.arrayBuffer()) : new Uint8Array(await (await shrinkImage(it.f, { maxEdge: 2576, maxBytes: 3.5 * 1024 * 1024 })).blob.arrayBuffer());
+  if (isPdf && !R.isPdfBytes(head)) throw new Error('PDF として開けませんでした（壊れているか、PDF ではないファイルです）');
+  let u8;
+  try { u8 = isPdf ? new Uint8Array(await it.f.arrayBuffer()) : new Uint8Array(await (await shrinkImage(it.f, { maxEdge: 2576, maxBytes: 3.5 * 1024 * 1024 })).blob.arrayBuffer()); }
+  catch (e) { throw new Error(isPdf ? 'PDF を読み込めませんでした' : '写真を読み込めませんでした（JPEG・PNG・HEIC か、PDF なら「PDF を選ぶ」から）'); }
   const mime = isPdf ? 'application/pdf' : 'image/jpeg';
   let photo = '';
   if (keep && !S.demo) { photo = `${CFG.dir}/photos/${jstToday().slice(0, 7)}/${K.newId()}.json`; await S.photos.put(photo, u8, S.pass, mime); }
@@ -501,7 +506,7 @@ document.addEventListener('click', async ev => {
 });
 document.addEventListener('change', async ev => {
   const t = ev.target;
-  if (t.id === 'rfiles') return startRead(t.files);
+  if (t.id === 'rfiles' || t.id === 'rpdfs') return startRead(t.files).catch(e => { toast('読み取りを始められませんでした：' + e.message); if (S.read) { S.read.running = false; render(); } });
   if (t.id === 'cfile' && t.files[0]) return readCard(t.files[0]);
   if (t.id === 'pfiles' && t.files.length) return readPhones([...t.files]);
   if (t.id === 'pratio') { const v = Math.min(100, Math.max(1, Math.round(Number(t.value) || 100))); t.value = v; return change(d => { d.phoneRatio = v; }, '携帯の仕事の割合', { quiet: true, rerender: false }); }
