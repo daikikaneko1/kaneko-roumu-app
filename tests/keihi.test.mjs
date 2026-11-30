@@ -56,10 +56,10 @@ test('集計と傾向コメント', () => {
     E('2026-07-10', '会議費', 10000), E('2026-08-10', '接待交際費', 900000), E('2026-08-20', '接待交際費', 30000, { people: 4 }),
   ];
   const s = K.yearSummary(list, 2026);
-  assert.equal(s.total, 1360000); assert.equal(s.months[7], 930000); assert.equal(s.maxMonth, 8);
+  assert.equal(s.total, 1360000); assert.equal(s.months[4], 930000); // 年度の並び：0=4月 … 4=8月 assert.equal(s.maxMonth, 8);
   assert.equal(s.rows.find(r => r.cat === '接待交際費').total, 1330000);
   const c = K.trendComments(list, 2026).map(x => x.text).join('\n');
-  assert.match(c, /8月が月平均の/); assert.match(c, /接待交際費が全体の/); assert.match(c, /前年の同じ月/); assert.match(c, /AIのサブスク/); assert.match(c, /1人あたり1万円以下/);
+  assert.match(c, /8月が月平均の/); assert.match(c, /接待交際費が全体の/); assert.match(c, /前年度の同じ月/); assert.match(c, /AIのサブスク/); assert.match(c, /1人あたり1万円以下/);
   assert.match(K.trendComments(list, 2030)[0].text, /まだデータがありません/);
 });
 
@@ -92,6 +92,22 @@ test('Excel を書いて読み直す（元の形式の月シート・年間サ�
   assert.equal(ex.entries.find(e => e.cat === '通信費').amount, 16800);
   const sum = Object.entries(sheets['年間サマリー']).find(([k, v]) => v === '旅費交通費'); assert.ok(sum);
   assert.match(JSON.stringify(sheets['年間サマリー']), /補助資料/);
+});
+
+test('年度は4月〜翌3月（3月決算）', async () => {
+  assert.equal(K.fyOf('2026-03-31'), 2025); assert.equal(K.fyOf('2026-04-01'), 2026); assert.equal(K.fyOf('2027-01-15'), 2026);
+  const E = (date, amount) => ({ id: date, date, vendor: 'テスト', amount, cat: '旅費交通費' });
+  const list = [E('2026-03-20', 1000), E('2026-04-05', 2000), E('2026-12-10', 3000), E('2027-03-25', 4000), E('2027-04-01', 5000)];
+  const s = K.yearSummary(list, 2026);
+  assert.equal(s.total, 9000); assert.equal(s.months[0], 2000); assert.equal(s.months[11], 4000); assert.equal(s.maxMonth, 3);
+  assert.deepEqual(K.entriesOf(list, 2026, 3).map(e => e.date), ['2027-03-25']);
+  const wb = buildWorkbook(list, 2026, { submitter: 'テスト' });
+  assert.deepEqual(wb.slice(1, 13).map(x => x.name), K.FY_MONTHS.map(m => `${m}月集計`));
+  const sheets = await readXlsx(await writeXlsx(wb));
+  const ex = K.fromExcel(sheets, 2026); // 1〜3月は翌年の日付になる
+  assert.deepEqual(ex.entries.map(e => e.date).sort(), ['2026-04-01', '2026-12-01', '2027-03-01']);
+  assert.ok(K.fromExcel(sheets, 2026, undefined, { calendar: true }).entries.some(e => e.date === '2026-03-01')); // 昔の暦年の表
+  assert.match(JSON.stringify(sheets['年間サマリー']), /2026年度/);
 });
 
 import * as R from '../keihi-read.js';

@@ -53,28 +53,28 @@ function entRow(e) {
 // 要確認（支払先なし・飲食で人数なし）
 const needsCheck = e => !K.norm(e.vendor) || /内容未記入/.test(e.vendor) || (K.MEAL_CATS.includes(e.cat) && !(e.people > 0) && e.src !== 'excel');
 function viewMonth() {
-  const [y, m] = S.ym.split('-').map(Number), all = K.entriesOf(S.data.entries, y, m), sum = l => l.reduce((t, e) => t + Number(e.amount), 0);
+  const [y, m] = S.ym.split('-').map(Number), fy = K.fyOf(S.ym + '-01'), inFy = e => K.fyOf(e.date) === fy, all = K.entriesOf(S.data.entries, fy, m), sum = l => l.reduce((t, e) => t + Number(e.amount), 0);
   const byCat = K.CAT_NAMES.map(c => { const l = all.filter(e => e.cat === c); return [c, sum(l), l.length]; }).sort((a, b) => (b[2] > 0) - (a[2] > 0));
   const warnN = all.filter(needsCheck).length;
   const f = S.fcat || '', inCat = f === '要確認' ? all.filter(needsCheck) : f ? all.filter(e => e.cat === f) : all;
-  // 費目の中をさらに支払先で（例：旅費交通費 → 〇〇駐車場だけ）。ボタンはその年に出てきた支払先と「よく使う」から出す（今月まだ無くても選べる）
+  // 費目の中をさらに支払先で（例：旅費交通費 → 〇〇駐車場だけ）。ボタンはその年度（4月〜翌3月）に出てきた支払先と「よく使う」から出す（今月まだ無くても選べる）
   const realCat = f && f !== '要確認', placeholder = v => !K.norm(v) || /内容未記入/.test(v);
-  const yearCat = realCat ? S.data.entries.filter(e => e.cat === f && e.date.startsWith(String(y)) && !placeholder(e.vendor)) : [];
+  const yearCat = realCat ? S.data.entries.filter(e => e.cat === f && inFy(e) && !placeholder(e.vendor)) : [];
   const venNames = realCat ? [...new Set([...yearCat.map(e => e.vendor), ...(S.data.templates || []).filter(t => t.cat === f).map(t => t.vendor)])] : [];
   const vens = venNames.map(v => { const l = inCat.filter(e => e.vendor === v); return [v, sum(l), l.length, yearCat.filter(e => e.vendor === v).length]; }).sort((a, b) => b[2] - a[2] || b[3] - a[3]);
   const fv = realCat && S.fvendor ? S.fvendor : '', q = K.norm(S.fq || '');
   const hit = e => (!fv || e.vendor === fv) && (!q || `${e.vendor} ${e.memo || ''}`.includes(q));
   const list = inCat.filter(hit);
-  const narrowed = !!(fv || q), yearV = narrowed ? S.data.entries.filter(e => e.date.startsWith(String(y)) && (!realCat || e.cat === f) && hit(e)) : [];
+  const narrowed = !!(fv || q), yearV = narrowed ? S.data.entries.filter(e => inFy(e) && (!realCat || e.cat === f) && hit(e)) : [];
   const pend = S.data.imports.pending.length;
   const chip = (key, label, zero) => `<button type="button" class="chip ${f === key ? 'on' : ''} ${zero ? 'zero' : ''}" data-fcat="${esc(key)}">${label}</button>`;
   return `<div class="sw"><button data-ym="-1">◀</button><b>${y}年${m}月</b><button data-ym="1">▶</button></div>
   ${pend ? `<div class="note">✉️ Gmail の領収書で、入れるか決めていないものが ${pend} 件あります。<a href="#add">まとめ入力 →</a></div>` : ''}
   <p class="small muted" style="margin:4px 2px 0">費目をタップすると、その費目だけ表示（もう一度で全部）</p>
   <div class="chips">${chip('', `すべて ${yen(sum(all))}`)}${byCat.map(([c, v, n]) => chip(c, n ? `${c} ${yen(v)}<small class="muted">（${n}）</small>` : c, !n)).join('')}${warnN ? chip('要確認', `⚠️ 要確認 ${warnN}件`) : ''}</div>
-  ${realCat ? `<p class="small muted" style="margin:8px 2px 0">「${esc(f)}」の支払先で絞る</p>${vens.length ? `<div class="chips">${vens.map(([v, a, n]) => `<button type="button" class="chip ${fv === v ? 'on' : ''} ${n ? '' : 'zero'}" data-fven="${esc(v)}">${esc(v)}${n ? ` ${yen(a)}<small class="muted">（${n}）</small>` : '<small>（この月なし）</small>'}</button>`).join('')}</div>` : '<p class="small muted" style="margin:2px">この費目の支払先は、まだ今年入っていません（Excelから取り込んだ分は支払先が空のため出ません）。まとめ入力で入れると、ここにボタンが出ます。</p>'}` : ''}
+  ${realCat ? `<p class="small muted" style="margin:8px 2px 0">「${esc(f)}」の支払先で絞る</p>${vens.length ? `<div class="chips">${vens.map(([v, a, n]) => `<button type="button" class="chip ${fv === v ? 'on' : ''} ${n ? '' : 'zero'}" data-fven="${esc(v)}">${esc(v)}${n ? ` ${yen(a)}<small class="muted">（${n}）</small>` : '<small>（この月なし）</small>'}</button>`).join('')}</div>` : '<p class="small muted" style="margin:2px">この費目の支払先は、まだ今年度入っていません（Excelから取り込んだ分は支払先が空のため出ません）。まとめ入力で入れると、ここにボタンが出ます。</p>'}` : ''}
   <input type="search" id="fq" value="${esc(S.fq || '')}" placeholder="🔍 支払先・メモで探す（例：駐車場）" style="margin:8px 0" enterkeyhint="search">
-  <div class="sum"><div><small>合計</small><b>${yen(sum(list))}</b></div><div><small>件数</small><b>${list.length}</b></div>${narrowed ? `<div><small>${y}年の合計</small><b>${yen(sum(yearV))}</b><small>${yearV.length}件</small></div>` : f && f !== '要確認' && sum(all) ? `<div><small>月の中の割合</small><b>${Math.round(sum(list) / sum(all) * 100)}%</b></div>` : ''}</div>
+  <div class="sum"><div><small>合計</small><b>${yen(sum(list))}</b></div><div><small>件数</small><b>${list.length}</b></div>${narrowed ? `<div><small>${fy}年度の合計</small><b>${yen(sum(yearV))}</b><small>${yearV.length}件</small></div>` : f && f !== '要確認' && sum(all) ? `<div><small>月の中の割合</small><b>${Math.round(sum(list) / sum(all) * 100)}%</b></div>` : ''}</div>
   <div class="card">${list.length ? list.map(entRow).join('') + '<p class="small muted" style="margin:8px 0 0">明細をタップすると、費目や金額を直せます</p>' : (f || narrowed) && all.length ? `<p class="muted">この月には当てはまる明細がありません。</p>` : '<p class="muted">この月の明細はまだありません。下の「＋1件」か「まとめ入力」から入れてください。</p>'}</div>
   <button class="primary fab" data-new>＋1件</button>`;
 }
@@ -149,8 +149,9 @@ function viewAdd() {
     ${pendingBlock()}
   </div>
   <div class="card"><h3>📗 今までの Excel（経費精算集計表）を取り込む</h3>
-    <p class="small muted">前の年の分を入れておくと、前年比のコメントが出せます。各月シートの金額を、その月の1日付けで入れます（日付は不明として扱う）。</p>
-    <label class="f">何年の表？</label><input type="number" id="xyear" value="${Number(S.ym.slice(0, 4))}">
+    <p class="small muted">前の年度の分を入れておくと、前年度比のコメントが出せます。各月シートの金額を、その月の1日付けで入れます（日付は不明として扱う）。</p>
+    <label class="f">何年度の表？（2026年度＝2026年4月〜2027年3月）</label><input type="number" id="xyear" value="${K.fyOf(S.ym + '-01')}">
+    <label class="f">表の区切り</label><select id="xkind"><option value="fy">4月〜翌3月（年度）</option><option value="cal">1月〜12月（昔の暦年の表。入れた数字の年）</option></select>
     <label class="filebtn" style="margin-top:8px">📗 Excel（.xlsx）を選ぶ<input type="file" id="xfile" accept=".xlsx" hidden></label>
   </div>`;
 }
@@ -389,14 +390,14 @@ async function pullGas() {
 }
 // --- 前の Excel ---
 async function readOldExcel(file) {
-  const year = Number($('#xyear').value); if (!(year > 2000)) { toast('何年の表か入れてください'); return; }
+  const year = Number($('#xyear').value), calendar = $('#xkind').value === 'cal', lbl = calendar ? `${year}年` : `${year}年度`; if (!(year > 2000)) { toast('何年度の表か入れてください'); return; }
   try {
-    const sheets = await readXlsx(new Uint8Array(await file.arrayBuffer())), r = K.fromExcel(sheets, year);
+    const sheets = await readXlsx(new Uint8Array(await file.arrayBuffer())), r = K.fromExcel(sheets, year, undefined, { calendar }), yms = new Set(r.entries.map(e => e.date.slice(0, 7))), same = e => e.src === 'excel' && yms.has(e.date.slice(0, 7));
     if (!r.entries.length) { toast('取り込める金額が見つかりませんでした（「N月集計」のシートを探します）'); return; }
-    const had = S.data.entries.filter(e => e.src === 'excel' && K.yearOf(e.date) === year).length;
+    const had = S.data.entries.filter(same).length;
     const total = r.entries.reduce((t, e) => t + e.amount, 0);
-    await change(d => { d.entries = d.entries.filter(e => !(e.src === 'excel' && K.yearOf(e.date) === year)).concat(r.entries); }, `${year}年の Excel を取り込み`, { quiet: true });
-    toast(`${year}年の Excel から ${r.entries.length}件（${yen(total)}）を入れました${had ? '（前に取り込んだ分は入れ替え）' : ''}`);
+    await change(d => { d.entries = d.entries.filter(e => !same(e)).concat(r.entries); }, `${lbl}の Excel を取り込み`, { quiet: true });
+    toast(`${lbl}の Excel から ${r.entries.length}件（${yen(total)}）を入れました${had ? '（前に取り込んだ分は入れ替え）' : ''}`);
   } catch (e) { toast('Excel を読めませんでした：' + e.message); }
 }
 
@@ -404,22 +405,22 @@ async function readOldExcel(file) {
 function viewYear() {
   const y = S.year, s = K.yearSummary(S.data.entries, y), mx = Math.max(1, ...s.months), cm = K.trendComments(S.data.entries, y, { today: jstToday(), sales: Number(S.data.sales[y]) || 0 });
   const cell = v => v ? `<td>${Math.round(v).toLocaleString('ja-JP')}</td>` : '<td class="z">—</td>';
-  return `<div class="sw"><button data-yr="-1">◀</button><b>${y}年</b><button data-yr="1">▶</button></div>
-  <div class="sum"><div><small>年間合計</small><b>${yen(s.total)}</b></div><div><small>月平均</small><b>${yen(s.avg)}</b></div></div>
+  return `<div class="sw"><button data-yr="-1">◀</button><b>${y}年度</b><small class="muted">（${y}年4月〜${y + 1}年3月）</small><button data-yr="1">▶</button></div>
+  <div class="sum"><div><small>年度の合計</small><b>${yen(s.total)}</b></div><div><small>月平均</small><b>${yen(s.avg)}</b></div></div>
   <div class="card"><h3>傾向コメント</h3>${cm.map(c => `<div class="cm ${c.level}">${c.level === 'warn' ? '⚠ ' : c.level === 'good' ? '✓ ' : ''}${esc(c.text)}</div>`).join('')}</div>
-  <div class="card"><h3>月ごとの合計</h3><div class="bars">${s.months.map((v, i) => `<div class="${i + 1 === s.maxMonth ? 'mx' : ''}" style="height:${Math.round(v / mx * 100)}%" title="${i + 1}月 ${yen(v)}"></div>`).join('')}</div><div class="bl">${s.months.map((_, i) => `<span>${i + 1}</span>`).join('')}</div></div>
-  <div class="tw"><table><thead><tr><th>費目</th>${s.months.map((_, i) => `<th>${i + 1}月</th>`).join('')}<th>年計</th><th>構成比</th></tr></thead><tbody>
+  <div class="card"><h3>月ごとの合計</h3><div class="bars">${s.months.map((v, i) => `<div class="${K.FY_MONTHS[i] === s.maxMonth ? 'mx' : ''}" style="height:${Math.round(v / mx * 100)}%" title="${K.FY_MONTHS[i]}月 ${yen(v)}"></div>`).join('')}</div><div class="bl">${K.FY_MONTHS.map(m => `<span>${m}</span>`).join('')}</div></div>
+  <div class="tw"><table><thead><tr><th>費目</th>${K.FY_MONTHS.map(m => `<th>${m}月</th>`).join('')}<th>年度計</th><th>構成比</th></tr></thead><tbody>
   ${s.rows.map(r => `<tr><td>${r.cat}</td>${r.m.map(cell).join('')}${cell(r.total)}<td>${(r.share * 100).toFixed(1)}%</td></tr>`).join('')}
   <tr class="tot"><td>合計</td>${s.months.map(cell).join('')}${cell(s.total)}<td>100%</td></tr></tbody></table></div>`;
 }
 
 // ---------- 画面：経理へ ----------
 function viewExport() {
-  const years = [...new Set(S.data.entries.map(e => K.yearOf(e.date)))].sort().reverse(); if (!years.includes(S.year)) years.unshift(S.year);
-  const yl = S.data.entries.filter(e => K.yearOf(e.date) === S.year), noVendor = yl.filter(e => !K.norm(e.vendor) || /内容未記入/.test(e.vendor)).length, noPeople = yl.filter(e => K.MEAL_CATS.includes(e.cat) && !(e.people > 0) && e.src !== 'excel').length;
+  const years = [...new Set(S.data.entries.map(e => K.fyOf(e.date)))].sort().reverse(); if (!years.includes(S.year)) years.unshift(S.year);
+  const yl = S.data.entries.filter(e => K.fyOf(e.date) === S.year), noVendor = yl.filter(e => !K.norm(e.vendor) || /内容未記入/.test(e.vendor)).length, noPeople = yl.filter(e => K.MEAL_CATS.includes(e.cat) && !(e.people > 0) && e.src !== 'excel').length;
   return `<h2>経理に渡す</h2>
-  <div class="card"><label class="f">年</label><select id="eyear">${years.map(y => `<option ${y === S.year ? 'selected' : ''}>${y}</option>`).join('')}</select>
-  <p class="small muted">今の Excel と同じ形（年間サマリー＋1〜12月集計）に、明細（PDF・メールへのリンク付き）と傾向コメントのシートを足した Excel を作ります。経理が月シートを直せば年間サマリーも自動で合います。</p>
+  <div class="card"><label class="f">年度（4月〜翌3月）</label><select id="eyear">${years.map(y => `<option value="${y}" ${y === S.year ? 'selected' : ''}>${y}年度</option>`).join('')}</select>
+  <p class="small muted">今の Excel と同じ形（年間サマリー＋4月〜翌3月の月集計）に、明細（PDF・メールへのリンク付き）と傾向コメントのシートを足した Excel を作ります。経理が月シートを直せば年間サマリーも自動で合います。</p>
   ${noVendor || noPeople ? `<div class="note">渡す前に：${noVendor ? `支払先が空の明細 ${noVendor}件` : ''}${noVendor && noPeople ? '・' : ''}${noPeople ? `飲食の人数が未入力 ${noPeople}件` : ''}（「月の明細」で「要確認」の印が付いています）</div>` : ''}
   <button class="primary wide" data-xlsx>📤 Excel をダウンロード（${yl.length}件）</button>
   <p class="small muted">PDF のリンクは金子さんの Google ドライブ（非公開）を指します。経理の人も開けるようにするには、ドライブの「${esc('経費精算_領収書（自動取込）')}」フォルダを経理の人に「閲覧者」で共有してください。</p></div>
@@ -427,7 +428,7 @@ function viewExport() {
 }
 async function downloadXlsx() {
   const y = S.year, wb = buildWorkbook(S.data.entries, y, { submitter: S.data.submitter || '金子大企', sales: Number(S.data.sales[y]) || 0, today: jstToday() });
-  const u8 = await writeXlsx(wb, { title: `経費精算集計表 ${y}年`, author: S.data.submitter || '' });
+  const u8 = await writeXlsx(wb, { title: `経費精算集計表 ${y}年度`, author: S.data.submitter || '' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = fileName(y, jstToday()); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   toast('Excel を作りました');
 }
@@ -446,7 +447,7 @@ function viewSettings() {
     <button class="wide" data-sgas style="margin-top:6px">保存</button></div>
   <div class="card"><h3>そのほか</h3>
     <label class="f">提出者（Excel に出る名前）</label><input type="text" id="ssub" value="${esc(d.submitter || '')}">
-    <label class="f">${S.year}年の売上（任意・入れると「売上に対する経費率」も出します）</label><input type="number" inputmode="numeric" id="ssales" value="${esc(d.sales[S.year] || '')}">
+    <label class="f">${S.year}年度の売上（任意・入れると「売上に対する経費率」も出します）</label><input type="number" inputmode="numeric" id="ssales" value="${esc(d.sales[S.year] || '')}">
     <button class="wide" data-sother style="margin-top:6px">保存</button></div>
   <div class="card"><h3>自動振り分けで覚えた支払先（${learned.length}）</h3>
     <p class="small muted">明細で費目を選ぶと、同じ支払先は次からその費目になります。ことばを足すこともできます。</p>
@@ -564,7 +565,7 @@ async function forget() { localStorage.removeItem(REM); sessionStorage.removeIte
 
 async function start() {
   $('#nav').hidden = false; main.innerHTML = '<p>読み込み中…</p>'; await load();
-  S.ym = jstToday().slice(0, 7); S.year = Number(S.ym.slice(0, 4)); S.view = location.hash.slice(1) || 'month';
+  S.ym = jstToday().slice(0, 7); S.year = K.fyOf(S.ym + '-01'); S.view = location.hash.slice(1) || 'month';
   $('#status').textContent = statusText(); render();
 }
 function login(msg = '') {
