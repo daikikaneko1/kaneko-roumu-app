@@ -239,3 +239,7 @@
 
 ### ファイル
 `keihi.html`・`keihi.js`（画面）、`keihi-core.js`（費目・自動振り分け・集計・傾向コメント・Gmail 取り込み・Excel 取り込み）、`keihi-read.js`（カード CSV・写真の読み取り・突き合わせ）、`keihi-export.js`（経理向け Excel の形）、`keihi-xlsx.js`（xlsx の読み書き）、`keihi-config.js`、`gas/keihi-gmail.gs`。テスト：`node --test tests/keihi.test.mjs`（架空のデータだけ）。
+
+## 社長メニュー（home.html）
+
+パトロール履歴と経費精算の入口ページ。スマホで `home.html` を開いて「ホーム画面に追加」すると1アイコンで両方に入れる。労務（index.html）からはリンクしていない（社員には見せない）。各ページのデータは従来どおり合言葉で暗号化され、このページ自体はリンクだけ。

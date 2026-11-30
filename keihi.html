@@ -6,6 +6,10 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#2b3a55">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="社長メニュー">
+<link rel="manifest" href="home.webmanifest">
+<link rel="apple-touch-icon" href="icons/home-180.png">
 <title>経費精算（補助）</title>
 <style>
 :root{--bg:#f3f5f8;--ink:#1f2937;--mut:#6b7686;--line:#e2e7ee;--navy:#2b3a55;--ok:#1f8a4c;--ng:#d1453b;--warn:#fff6d6;--card:#fff;--accent:#e8790c}
@@ -45,7 +49,7 @@ table{border-collapse:separate;border-spacing:0;font-size:13px;width:100%}th,td{
 </style>
 </head>
 <body>
-<header><b>経費精算（補助）</b><small id="status"></small></header>
+<header><b>経費精算（補助）</b><span style="display:flex;align-items:center;gap:10px"><small id="status"></small><a href="home.html" style="color:#fff;font-size:13px;text-decoration:none;border:1px solid rgba(255,255,255,.5);border-radius:8px;padding:4px 8px;white-space:nowrap">🏠 ホーム</a></span></header>
 <nav id="nav" hidden><a href="#month" data-nav="month"><span>📋</span>月の明細</a><a href="#add" data-nav="add"><span>📥</span>まとめ入力</a><a href="#year" data-nav="year"><span>📅</span>年間</a><a href="#export" data-nav="export"><span>📤</span>経理へ</a><a href="#settings" data-nav="settings"><span>⚙️</span>設定</a></nav>
 <main id="main"><p>読み込み中…</p></main>
 <div id="sheet" hidden></div>
