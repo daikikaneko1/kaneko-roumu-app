@@ -32,10 +32,23 @@ h3{font-size:13px;color:var(--mut);margin:22px 4px 8px;font-weight:600}
 .sub a{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--ink);text-decoration:none;min-height:52px;font-size:14px}
 .tip{font-size:12px;color:var(--mut);background:#fff;border:1px dashed #cdd5df;border-radius:12px;padding:10px 12px;margin-top:22px}
 .tip[hidden]{display:none}
+#globeWrap{position:relative;height:min(62vh,520px);background:radial-gradient(ellipse at 50% 40%,#1b2a4a 0%,#0b1220 70%);overflow:hidden;touch-action:none}
+#globeWrap[hidden]{display:none}
+#globe{position:absolute;inset:0}
+#globeMsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#c9d6ea;font-size:13px;pointer-events:none}
+.gpin{transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;cursor:pointer;pointer-events:auto;user-select:none;-webkit-user-select:none;transition:opacity .25s}
+.gpin .b{background:rgba(255,255,255,.95);color:#1f2937;border-radius:999px;padding:6px 12px 6px 8px;font-size:14px;font-weight:700;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.35);display:flex;align-items:center;gap:6px}
+.gpin .b span{font-size:20px}
+.gpin .s{width:2px;height:14px;background:#fff;opacity:.9}
+.gpin .d{width:10px;height:10px;border-radius:50%;background:var(--accent);border:2px solid #fff;margin-top:-1px}
+.gpin:active .b{background:#eaf0f8}
+.gtip{position:absolute;left:0;right:0;bottom:10px;text-align:center;color:#c9d6ea;font-size:12px;pointer-events:none}
+.gtoggle{font:inherit;font-size:12px;color:var(--mut);background:none;border:0;text-decoration:underline;padding:8px 4px;cursor:pointer}
 </style>
 </head>
 <body>
 <header><b>社長メニュー</b><small>金子建設工業</small></header>
+<div id="globeWrap" hidden><div id="globe"></div><div id="globeMsg">地球儀を読み込み中…</div><div class="gtip">指で回す・2本指で拡大　ピンをタップでひらく</div></div>
 <main>
   <div class="tiles">
     <a class="tile" href="patrol.html"><span class="ic" style="background:#fff2e3">🦺</span><span><b>パトロール履歴</b><span class="d">現場の気づきを写真で記録・検索</span></span><span class="ar">›</span></a>
@@ -46,9 +59,62 @@ h3{font-size:13px;color:var(--mut);margin:22px 4px 8px;font-weight:600}
     <a href="./">📅 労務稼働予定</a>
     <a href="dekidaka.html">📈 出来高管理</a>
   </div>
+  <p style="text-align:center;margin:10px 0 0"><button class="gtoggle" id="gtoggle" type="button"></button></p>
   <p class="tip" id="tip">📲 <b>ホーム画面に追加</b>するとアプリのように1アイコンで開けます。iPhone：Safariで共有ボタン →「ホーム画面に追加」。Android：Chromeのメニュー →「ホーム画面に追加」。</p>
 </main>
 <script>
+// ===== 地球儀のピン（どのアプリをどこに置くか）。場所を変えるときはここの lat / lng を直すだけ =====
+const PINS = [
+  { href: 'keihi.html',     icon: '💴', label: '経費精算',     place: '日本',         lat: 35.68, lng: 139.69 },
+  { href: 'patrol.html',    icon: '🦺', label: 'パトロール',   place: 'アメリカ',     lat: 40.71, lng: -74.0 },
+  { href: './',             icon: '📅', label: '労務稼働予定', place: 'ドイツ',       lat: 52.52, lng: 13.40 },
+  { href: 'dekidaka.html',  icon: '📈', label: '出来高管理',   place: 'オーストラリア', lat: -33.87, lng: 151.21 },
+];
+// 地球儀を出すか（重いと感じたら下のボタンで消せる。端末ごとに覚える）
+const KEY = 'home-globe-off';
+const off = () => { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } };
+const wrap = document.getElementById('globeWrap'), msg = document.getElementById('globeMsg'), tg = document.getElementById('gtoggle');
+const hasGL = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; } })();
+function setToggle() { tg.textContent = off() ? '🌏 地球儀を表示する' : '地球儀を表示しない（軽くする）'; tg.hidden = !hasGL; }
+tg.onclick = () => { try { localStorage.setItem(KEY, off() ? '0' : '1'); } catch (e) {} location.reload(); };
+setToggle();
+function giveUp(why) { wrap.hidden = true; console.warn('地球儀なし：' + why); }
+function startGlobe() {
+  if (!hasGL || off()) return;
+  wrap.hidden = false;
+  const timer = setTimeout(() => giveUp('読み込みが遅い'), 10000);
+  const sc = document.createElement('script'); sc.src = 'vendor/globe.gl.min.js'; sc.async = true;
+  sc.onerror = () => { clearTimeout(timer); giveUp('読み込み失敗'); };
+  sc.onload = () => {
+    clearTimeout(timer);
+    try {
+      const el = document.getElementById('globe');
+      const g = new Globe(el, { animateIn: true })
+        .backgroundColor('rgba(0,0,0,0)')
+        .globeImageUrl('vendor/earth-day.jpg')
+        .showAtmosphere(true).atmosphereColor('#7fb2ff').atmosphereAltitude(0.18)
+        .width(el.clientWidth).height(el.clientHeight)
+        .htmlElementsData(PINS).htmlLat('lat').htmlLng('lng').htmlAltitude(0.01)
+        .htmlElement(p => {
+          const d = document.createElement('div'); d.className = 'gpin';
+          d.innerHTML = `<div class="b"><span>${p.icon}</span>${p.label}</div><div class="s"></div><div class="d"></div>`;
+          d.title = `${p.place}：${p.label}`;
+          const go = ev => { ev.preventDefault(); ev.stopPropagation(); g.controls().autoRotate = false; g.pointOfView({ lat: p.lat, lng: p.lng, altitude: 0.6 }, 700); setTimeout(() => { location.href = p.href; }, 720); };
+          d.addEventListener('click', go);
+          return d;
+        })
+        .htmlElementVisibilityModifier((d, visible) => { d.style.opacity = visible ? 1 : 0; d.style.pointerEvents = visible ? 'auto' : 'none'; });
+      g.pointOfView({ lat: 30, lng: 139.69, altitude: 2.2 });
+      const c = g.controls(); c.autoRotate = true; c.autoRotateSpeed = 0.35; c.enableDamping = true; c.minDistance = 140; c.maxDistance = 600;
+      ['pointerdown', 'touchstart'].forEach(t => el.addEventListener(t, () => { c.autoRotate = false; }, { passive: true }));
+      addEventListener('resize', () => g.width(el.clientWidth).height(el.clientHeight));
+      msg.remove();
+    } catch (e) { giveUp(e.message); }
+  };
+  document.head.appendChild(sc);
+}
+// ボタン一覧を先に出してから地球儀を読む（普段使いを遅くしない）
+requestAnimationFrame(() => setTimeout(startGlobe, 0));
 // アプリとして開いているときは追加方法の案内を隠す
 if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) document.getElementById('tip').hidden = true;
 </script>
