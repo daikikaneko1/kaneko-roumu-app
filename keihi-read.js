@@ -87,7 +87,7 @@ const SCHEMA = {
       note: { type: 'string', description: '読みにくい所・気になる点（なければ空文字）' },
     } } } },
 };
-const PROMPT = `写真には日本の領収書・レシートが1枚から数枚写っています。写っている領収書を1枚ずつすべて読み取ってください。
+const PROMPT = `写真（または PDF）には日本の領収書・レシート・請求書が1枚から数枚写っています。PDF で複数ページあるときは全ページを見ること。写っている領収書を1枚ずつすべて読み取ってください。
 - 1枚の領収書は1行。同じ領収書を2回数えないこと。写真の端で切れていて金額が読めないものも、読める所だけ入れて confidence を low に。
 - amount は税込の合計（「合計」「お支払」「領収金額」）。お預り・お釣りは使わない。
 - date は西暦の YYYY-MM-DD（令和8年＝2026年）。
@@ -99,7 +99,7 @@ export function buildReadRequest(b64, mediaType = 'image/jpeg') {
     model: READ_MODEL, max_tokens: 16000,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
     fallbacks: 'default',
-    messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } }, { type: 'text', text: PROMPT }] }],
+    messages: [{ role: 'user', content: [mediaType === 'application/pdf' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64 } } : { type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } }, { type: 'text', text: PROMPT }] }],
   };
 }
 export const READ_HEADERS = apiKey => ({ 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' });

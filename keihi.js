@@ -113,10 +113,10 @@ function viewAdd() {
   const d = S.data, hasKey = !!(d.claude && d.claude.key), hasGas = !!(d.gas && d.gas.url && d.gas.token);
   return `<h2>まとめ入力</h2>
   ${reviewBlock()}
-  <div class="card"><h3>📷 領収書をまとめて読む（現金・紙の領収書）</h3>
-    <p class="small muted">机に4〜6枚並べて撮った写真を、何枚でもまとめて選んでください（iPhone の「書類をスキャン」でもOK）。AI が全部読んで一覧にします。黄色の行だけ確認すれば大丈夫です。</p>
-    ${hasKey || S.demo ? `<label class="filebtn">📷 写真を選ぶ（複数OK）<input type="file" id="rfiles" accept="image/*" multiple hidden></label>
-      <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="rkeep" ${d.keepPhotos === false ? '' : 'checked'}> 写真も根拠として保存する（暗号化）</label>
+  <div class="card"><h3>📷 領収書をまとめて読む（紙の写真・PDF）</h3>
+    <p class="small muted">机に4〜6枚並べて撮った写真を、何枚でもまとめて選んでください（iPhone の「書類をスキャン」でもOK）。メールやサイトでもらった領収書の PDF もここで一緒に選べます。AI が全部読んで一覧にします。黄色の行だけ確認すれば大丈夫です。</p>
+    ${hasKey || S.demo ? `<label class="filebtn">📷 写真・PDF を選ぶ（複数OK）<input type="file" id="rfiles" accept="image/*,application/pdf,.pdf" multiple hidden></label>
+      <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="rkeep" ${d.keepPhotos === false ? '' : 'checked'}> 写真・PDF も根拠として保存する（暗号化）</label>
       <p class="small muted">費用の目安：写真1枚あたり約${YEN_PER_PHOTO}円（Claude の API）。${d.readCost ? `これまでの読み取り：約${Math.round(d.readCost)}円` : ''}</p>` : '<p class="note">使う前に、設定で Claude の API キーを入れてください。<a href="#settings">設定へ</a></p>'}
     ${readProgress()}
   </div>
@@ -199,12 +199,14 @@ async function runRead() {
 }
 function renderProgress() { if (S.view !== 'add') return; const el = main.querySelector('.card .note'); render(); if (el) { /* 再描画で更新 */ } }
 async function readOne(it, keep) {
-  const { blob } = await shrinkImage(it.f, { maxEdge: 2576, maxBytes: 3.5 * 1024 * 1024 });
-  const u8 = new Uint8Array(await blob.arrayBuffer());
+  const isPdf = it.f.type === 'application/pdf' || /\.pdf$/i.test(it.f.name || '');
+  if (isPdf && it.f.size > 20 * 1024 * 1024) throw new Error('PDF が大きすぎます（20MB まで）');
+  const u8 = isPdf ? new Uint8Array(await it.f.arrayBuffer()) : new Uint8Array(await (await shrinkImage(it.f, { maxEdge: 2576, maxBytes: 3.5 * 1024 * 1024 })).blob.arrayBuffer());
+  const mime = isPdf ? 'application/pdf' : 'image/jpeg';
   let photo = '';
-  if (keep && !S.demo) { photo = `${CFG.dir}/photos/${jstToday().slice(0, 7)}/${K.newId()}.json`; await S.photos.put(photo, u8, S.pass); }
+  if (keep && !S.demo) { photo = `${CFG.dir}/photos/${jstToday().slice(0, 7)}/${K.newId()}.json`; await S.photos.put(photo, u8, S.pass, mime); }
   if (S.demo) { await new Promise(ok => setTimeout(ok, 600)); return demoRead(it.name); }
-  const body = JSON.stringify(R.buildReadRequest(b64(u8)));
+  const body = JSON.stringify(R.buildReadRequest(b64(u8), mime));
   for (let attempt = 0; ; attempt++) {
     const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: R.READ_HEADERS(S.data.claude.key), body });
     if ((res.status === 429 || res.status >= 500) && attempt < 4) { const wait = Number(res.headers.get('retry-after')) || 5 * 2 ** attempt; await new Promise(ok => setTimeout(ok, wait * 1000)); continue; }
@@ -214,7 +216,7 @@ async function readOne(it, keep) {
     const cost = R.usageYen(j.usage); S.read.cost += cost;
     const rows = R.parseReadResponse(j, S.data);
     if (!rows.length) throw new Error('領収書が見つかりませんでした');
-    return rows.map((x, i) => ({ ...x, key: `${K.newId()}-${i}`, kind: 'photo', photo, _cost: i === 0 ? cost : 0, dupNote: x.dup ? 'もう入っている明細と同じかも（同じ金額・近い日付）。重ねて入れないなら外す' : '', checked: x.checked && !x.dup }));
+    return rows.map((x, i) => ({ ...x, key: `${K.newId()}-${i}`, kind: 'photo', photo, photoMime: isPdf ? mime : undefined, _cost: i === 0 ? cost : 0, dupNote: x.dup ? 'もう入っている明細と同じかも（同じ金額・近い日付）。重ねて入れないなら外す' : '', checked: x.checked && !x.dup }));
   }
 }
 // --- 携帯料金の PDF（1件ずつ順に。PDF は根拠として暗号化して保存） ---
@@ -291,7 +293,7 @@ async function addReviewed() {
     for (const r of pick) {
       // 写真の領収書がカード明細と同じなら、新しく足さずに根拠（写真）をつける
       const m = r.kind === 'photo' && r.dup && d.entries.find(e => e.id === r.dup);
-      if (m && !r.forceNew) { if (r.photo) m.photo = m.photo || r.photo; m.people = m.people || r.people || undefined; m.updated = now; merged++; continue; }
+      if (m && !r.forceNew) { if (r.photo && !m.photo) { m.photo = r.photo; m.photoMime = r.photoMime || undefined; } m.people = m.people || r.people || undefined; m.updated = now; merged++; continue; }
       d.entries.push({ id: K.newId(), date: r.date, vendor: r.vendor, memo: r.memo || '', amount: r.amount, cat: r.cat, people: K.MEAL_CATS.includes(r.cat) && r.people > 0 ? r.people : undefined, src: r.kind === 'card' ? 'card' : r.kind === 'phone' ? 'phone' : 'photo', card: r.card, photo: r.photo || undefined, photoMime: r.photoMime || undefined, tax: r.tax || undefined, created: now, updated: now });
       K.learn(d, r.vendor, r.cat); added++;
     }
