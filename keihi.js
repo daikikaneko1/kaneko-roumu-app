@@ -44,8 +44,8 @@ const statusText = () => S.demo ? 'お試し表示（架空のデータ）' : '�
 
 // ---------- 画面：月の明細 ----------
 const catOpts = (sel, blank = true) => (blank ? `<option value="">費目を選ぶ</option>` : '') + K.CATS.map(c => `<option ${c.name === sel ? 'selected' : ''}>${c.name}</option>`).join('');
-const srcPill = e => e.src === 'gmail' ? `<span class="pill ai">Gmail${e.ai ? '・AI' : ''}</span>` : e.src === 'card' ? '<span class="pill">カード</span>' : e.src === 'photo' ? '<span class="pill">写真</span>' : e.src === 'excel' ? '<span class="pill">Excel</span>' : '';
-const evIcons = e => (e.photo ? '📷' : '') + (e.receipt && e.receipt.pdfUrl ? '📄' : '');
+const srcPill = e => e.src === 'gmail' ? `<span class="pill ai">Gmail${e.ai ? '・AI' : ''}</span>` : e.src === 'card' ? '<span class="pill">カード</span>' : e.src === 'photo' ? '<span class="pill">写真</span>' : e.src === 'phone' ? '<span class="pill">携帯PDF</span>' : e.src === 'excel' ? '<span class="pill">Excel</span>' : '';
+const evIcons = e => (e.photo ? (e.photoMime === 'application/pdf' ? '📄' : '📷') : '') + (e.receipt && e.receipt.pdfUrl ? '📄' : '');
 function entRow(e) {
   const warn = !K.norm(e.vendor) || /内容未記入/.test(e.vendor) || (K.MEAL_CATS.includes(e.cat) && !(e.people > 0) && e.src !== 'excel');
   return `<div class="ent" data-ent="${esc(e.id)}"><div class="d">${e.dateUnknown ? '—' : md(e.date)}</div><div class="n"><b>${esc(e.vendor || '（支払先なし）')}</b><span class="pill">${esc(e.cat)}</span>${srcPill(e)}${warn ? '<span class="pill w">要確認</span>' : ''}<span class="small muted">${evIcons(e)} ${esc(e.memo || '')}</span></div><div class="a">${yen(e.amount)}</div></div>`;
@@ -74,7 +74,7 @@ function entryForm(e) {
   <div id="fmeal" ${K.MEAL_CATS.includes(n.cat) ? '' : 'hidden'}><label class="f">人数（自分も入れて）・相手（会社名など）</label><div style="display:flex;gap:6px"><input type="number" inputmode="numeric" id="fpeople" style="max-width:90px" value="${esc(n.people || '')}" placeholder="人数"><input type="text" id="fparty" value="${esc(n.party || '')}" placeholder="相手"></div></div>
   <label class="f">内容・メモ（任意）</label><input type="text" id="fmemo" value="${esc(n.memo || '')}">
   ${e && e.receipt && (e.receipt.pdfUrl || e.receipt.mailUrl) ? `<p class="small">根拠：${e.receipt.pdfUrl ? `<a href="${esc(e.receipt.pdfUrl)}" target="_blank" rel="noopener">PDF</a> ` : ''}${e.receipt.mailUrl ? `<a href="${esc(e.receipt.mailUrl)}" target="_blank" rel="noopener">メール</a>` : ''}${e.receipt.orderNo ? `（注文番号 ${esc(e.receipt.orderNo)}）` : ''}</p>` : ''}
-  ${e && e.photo ? `<div class="ph" data-phpath="${esc(e.photo)}">写真を読み込み中…</div>` : ''}
+  ${e && e.photo ? `<div class="ph" data-phpath="${esc(e.photo)}">根拠を読み込み中…</div>` : ''}
   <p id="ferr" style="color:var(--ng)"></p>
   <div style="display:flex;gap:8px">${e ? '<button class="danger" data-del>削除</button>' : ''}<button class="primary" style="flex:1" data-save>保存</button></div>`);
   if (!n.cat && sug.cat) S.form.sugCat = sug.cat;
@@ -98,7 +98,7 @@ async function deleteEntry(id) {
 // 確かめ（ダイアログを使わず、2回押しで確定）
 function confirmInline(msg) { const b = $('#sheet [data-del]'); if (b && b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'もう一度押すと削除'; $('#ferr').textContent = msg; return false; } return true; }
 async function showPhoto(el) {
-  try { const b = S.demo ? null : await S.photos.get(el.dataset.phpath, S.pass); if (!b) { el.textContent = '（お試し：写真なし）'; return; } el.innerHTML = `<img src="${URL.createObjectURL(b)}" alt="領収書の写真">`; }
+  try { const b = S.demo ? null : await S.photos.get(el.dataset.phpath, S.pass); if (!b) { el.textContent = '（お試し：写真なし）'; return; } const u = URL.createObjectURL(b); el.innerHTML = b.type === 'application/pdf' ? `<a class="btn wide" href="${u}" target="_blank" rel="noopener">📄 保存した PDF を開く</a>` : `<img src="${u}" alt="領収書の写真">`; }
   catch (e) { el.textContent = '写真を読めませんでした：' + e.message; }
 }
 
@@ -113,6 +113,12 @@ function viewAdd() {
       <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="rkeep" ${d.keepPhotos === false ? '' : 'checked'}> 写真も根拠として保存する（暗号化）</label>
       <p class="small muted">費用の目安：写真1枚あたり約${YEN_PER_PHOTO}円（Claude の API）。${d.readCost ? `これまでの読み取り：約${Math.round(d.readCost)}円` : ''}</p>` : '<p class="note">使う前に、設定で Claude の API キーを入れてください。<a href="#settings">設定へ</a></p>'}
     ${readProgress()}
+  </div>
+  <div class="card"><h3>📱 携帯料金（ドコモの請求書 PDF）</h3>
+    <p class="small muted">My docomo の「料金・明細」から請求書（料金明細）を PDF で保存して選ぶだけ。何か月分でもまとめて選べます。AI が請求額を読んで「通信費」で下の確認一覧に入れます。PDF は根拠として暗号化して保存します。</p>
+    <label class="f">仕事で使っている割合（請求額に掛けます）</label><div style="display:flex;gap:6px;align-items:center"><input type="number" inputmode="numeric" id="pratio" min="1" max="100" value="${esc(d.phoneRatio || 100)}" style="max-width:110px"><b>%</b></div>
+    ${hasKey || S.demo ? `<label class="filebtn" style="margin-top:8px">📄 PDF を選ぶ（複数OK）<input type="file" id="pfiles" accept="application/pdf,.pdf" multiple hidden></label>` : '<p class="note">使う前に、設定で Claude の API キーを入れてください。<a href="#settings">設定へ</a></p>'}
+    ${S.phone ? `<div class="note">携帯の PDF：${S.phone.done}/${S.phone.n}件 ${S.phone.running ? '…読み取り中' : '終わり'}${S.phone.errs.length ? `<br>${S.phone.errs.map(esc).join('<br>')}` : ''}</div>` : ''}
   </div>
   <div class="card"><h3>💳 カード明細（CSV）</h3>
     <p class="small muted">AMEX のサイト（ご利用明細 → ダウンロード → CSV）から明細を落として選ぶだけ。個人カードなので、会社の経費だけチェックして入れます。チェックを外した支払先は「私用」として覚えて、次から最初からチェックなしになります。経費で入れた支払先は次から最初からチェック済み。</p>
@@ -141,6 +147,7 @@ function reviewBlock() {
   const low = rows.filter(r => r.confidence === 'low' || r.dup), ok = rows.filter(r => !(r.confidence === 'low' || r.dup)), on = rows.filter(r => r.checked).length;
   const one = r => `<div class="rv ${r.private ? 'dup' : ''} ${r.confidence === 'low' ? 'low' : ''} ${r.dup ? 'dup' : ''}" data-rv="${esc(r.key)}">
     <div class="top"><input type="checkbox" data-rck ${r.checked ? 'checked' : ''}><b style="flex:1">${esc(r.vendor || '（支払先が読めない）')}</b><b>${yen(r.amount)}</b></div>
+    ${r.kind === 'phone' && r.memo ? `<div class="small muted">${esc(r.memo)}</div>` : ''}
     ${r.note || r.dupNote ? `<div class="small" style="color:#9a3412">${esc([r.note, r.dupNote].filter(Boolean).join(' ／ '))}</div>` : ''}
     <div class="g"><input type="date" data-rf="date" value="${esc(r.date)}"><input type="number" inputmode="numeric" data-rf="amount" value="${esc(r.amount)}">
     <input type="text" class="full" data-rf="vendor" value="${esc(r.vendor)}" placeholder="支払先"><select data-rf="cat">${catOpts(r.cat)}</select><input type="number" inputmode="numeric" data-rf="people" value="${esc(r.people || '')}" placeholder="人数（飲食）"></div></div>`;
@@ -204,6 +211,41 @@ async function readOne(it, keep) {
     return rows.map((x, i) => ({ ...x, key: `${K.newId()}-${i}`, kind: 'photo', photo, _cost: i === 0 ? cost : 0, dupNote: x.dup ? 'もう入っている明細と同じかも（同じ金額・近い日付）。重ねて入れないなら外す' : '', checked: x.checked && !x.dup }));
   }
 }
+// --- 携帯料金の PDF（1件ずつ順に。PDF は根拠として暗号化して保存） ---
+async function readPhones(files) {
+  if (S.phone && S.phone.running) return toast('読み取り中です。終わってからもう一度どうぞ');
+  const ratio = S.data.phoneRatio || 100;
+  S.phone = { n: files.length, done: 0, errs: [], running: true }; render();
+  for (const f of files) {
+    try {
+      if (f.size > 20 * 1024 * 1024) throw new Error('PDF が大きすぎます（20MB まで）');
+      const u8 = new Uint8Array(await f.arrayBuffer());
+      let j, cost = 0;
+      if (S.demo) { await new Promise(ok => setTimeout(ok, 500)); j = demoPhone(); }
+      else {
+        const body = JSON.stringify(R.buildPhoneRequest(b64(u8)));
+        for (let attempt = 0; ; attempt++) {
+          const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: R.READ_HEADERS(S.data.claude.key), body });
+          if ((res.status === 429 || res.status >= 500) && attempt < 4) { const wait = Number(res.headers.get('retry-after')) || 5 * 2 ** attempt; await new Promise(ok => setTimeout(ok, wait * 1000)); continue; }
+          j = await res.json().catch(() => null);
+          if (res.status === 401) throw new Error('API キーが違うか無効です（設定で入れ直してください）');
+          if (!res.ok) throw new Error((j && j.error && j.error.message) || `読み取りに失敗（${res.status}）`);
+          break;
+        }
+        cost = R.usageYen(j.usage);
+      }
+      const row = R.parsePhoneResponse(j, S.data, ratio);
+      if ((S.data.imports.draft || []).some(x => x.kind === 'phone' && x.key === row.key)) throw new Error(`${f.name}：同じ請求書がもう確認一覧にあります`);
+      let photo = '';
+      if (!S.demo) { photo = `${CFG.dir}/photos/${(row.date || jstToday()).slice(0, 7)}/${K.newId()}.json`; await S.photos.put(photo, u8, S.pass, 'application/pdf'); }
+      const add = { ...row, kind: 'phone', photo, photoMime: 'application/pdf', _cost: cost, dupNote: '' };
+      await change(d => { d.imports.draft = [...(d.imports.draft || []), add]; d.readCost = (d.readCost || 0) + cost; }, '携帯料金の PDF を下書き', { quiet: true, rerender: false });
+    } catch (e) { S.phone.errs.push(e.message.includes(f.name) ? e.message : `${f.name}：${e.message}`); }
+    S.phone.done++; if (S.view === 'add') render();
+  }
+  S.phone.running = false; render();
+  toast(S.phone.errs.length ? `読めなかった PDF が ${S.phone.errs.length}件あります` : '携帯料金を読み取りました（上の確認一覧で確認して入れてください）');
+}
 const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
 // 確認一覧で触った内容。保存の途中（暗号化に数秒かかる）に S.data が差し替わっても消えないよう、
 // 下書きを入れるか捨てるまで覚えておいて、差し替えのたびに当て直す
@@ -244,7 +286,7 @@ async function addReviewed() {
       // 写真の領収書がカード明細と同じなら、新しく足さずに根拠（写真）をつける
       const m = r.kind === 'photo' && r.dup && d.entries.find(e => e.id === r.dup);
       if (m && !r.forceNew) { if (r.photo) m.photo = m.photo || r.photo; m.people = m.people || r.people || undefined; m.updated = now; merged++; continue; }
-      d.entries.push({ id: K.newId(), date: r.date, vendor: r.vendor, memo: r.memo || '', amount: r.amount, cat: r.cat, people: K.MEAL_CATS.includes(r.cat) && r.people > 0 ? r.people : undefined, src: r.kind === 'card' ? 'card' : 'photo', card: r.card, photo: r.photo || undefined, tax: r.tax || undefined, created: now, updated: now });
+      d.entries.push({ id: K.newId(), date: r.date, vendor: r.vendor, memo: r.memo || '', amount: r.amount, cat: r.cat, people: K.MEAL_CATS.includes(r.cat) && r.people > 0 ? r.people : undefined, src: r.kind === 'card' ? 'card' : r.kind === 'phone' ? 'phone' : 'photo', card: r.card, photo: r.photo || undefined, photoMime: r.photoMime || undefined, tax: r.tax || undefined, created: now, updated: now });
       K.learn(d, r.vendor, r.cat); added++;
     }
     // 個人カード：チェックを外したまま入れた行の支払先は「私用」として覚える（次から最初はチェックなし）
@@ -391,6 +433,8 @@ document.addEventListener('change', async ev => {
   const t = ev.target;
   if (t.id === 'rfiles') return startRead(t.files);
   if (t.id === 'cfile' && t.files[0]) return readCard(t.files[0]);
+  if (t.id === 'pfiles' && t.files.length) return readPhones([...t.files]);
+  if (t.id === 'pratio') { const v = Math.min(100, Math.max(1, Math.round(Number(t.value) || 100))); t.value = v; return change(d => { d.phoneRatio = v; }, '携帯の仕事の割合', { quiet: true, rerender: false }); }
   if (t.id === 'xfile' && t.files[0]) return readOldExcel(t.files[0]);
   if (t.id === 'eyear') { S.year = Number(t.value); return render(); }
   const rv = t.closest('[data-rv]');
@@ -400,6 +444,7 @@ document.addEventListener('input', ev => { if (ev.target.id === 'fvendor' || ev.
 window.addEventListener('beforeunload', ev => { if ((S.read && S.read.running) || S.draftDirty) { ev.preventDefault(); ev.returnValue = ''; } });
 
 // ---------- お試し（架空のデータ） ----------
+function demoPhone() { const y = jstToday().slice(0, 7); return { content: [{ type: 'text', text: JSON.stringify({ carrier: 'NTTドコモ', billing_month: y, issue_date: '', total: 9878, device_installment: 3300, lines: [{ number_last4: '0000', amount: 9878 }], confidence: 'high', note: '' }) }] }; }
 function demoData() {
   const d = K.DEFAULT_DATA(), y = Number(jstToday().slice(0, 4)), E = (m, day, vendor, amount, cat, x = {}) => d.entries.push({ id: K.newId(), date: `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`, vendor, amount, cat, src: 'manual', ...x });
   for (let m = 1; m <= Number(jstToday().slice(5, 7)); m++) {

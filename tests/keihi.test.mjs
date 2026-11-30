@@ -124,3 +124,17 @@ test('個人カード：私用にした支払先は次から最初はチェッ�
   assert.equal(c[0].checked, false); assert.equal(c[0].private, true); assert.equal(c[1].checked, true);
   K.learn(d, 'ユニクロ 北千住', '消耗品費'); assert.equal(K.isPrivate(d, 'ユニクロ 北千住'), false);
 });
+
+test('携帯料金 PDF の読み取り結果：業務割合・端末代・二重チェック', async () => {
+  const R = await import('../keihi-read.js'); const K = await import('../keihi-core.js');
+  const res = j => ({ content: [{ type: 'text', text: JSON.stringify({ carrier: 'NTTドコモ', billing_month: '2026-10', issue_date: '', total: 10000, device_installment: 2000, lines: [{ number_last4: '1234', amount: 10000 }], confidence: 'high', note: '', ...j }) }] });
+  const d = K.DEFAULT_DATA();
+  let r = R.parsePhoneResponse(res({}), d, 80);
+  assert.equal(r.amount, 8000); assert.equal(r.date, '2026-10-31'); assert.equal(r.cat, '通信費'); assert.equal(r.checked, true);
+  assert.match(r.vendor, /ドコモ/); assert.match(r.note, /端末代 2,000円/); assert.match(r.memo, /2026年10月ご請求分.*業務80%/);
+  r = R.parsePhoneResponse(res({ lines: [{ number_last4: '1111', amount: 6000 }, { number_last4: '2222', amount: 4000 }] }), d, 100);
+  assert.equal(r.confidence, 'low'); assert.equal(r.checked, false); assert.match(r.note, /回線が2つ/);
+  d.entries.push({ id: 'x1', date: '2026-10-15', vendor: 'NTTドコモ', amount: 10000, cat: '通信費' });
+  r = R.parsePhoneResponse(res({}), d, 100);
+  assert.equal(r.dup, 'x1'); assert.equal(r.checked, false);
+});

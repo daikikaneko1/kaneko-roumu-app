@@ -121,3 +121,59 @@ export function parseReadResponse(res, data) {
 }
 // 使った量（あとで設定画面に「今月の読み取り費用の目安」を出す）
 export const usageYen = (u, yenPerUsd = 155) => u ? Math.round(((u.input_tokens || 0) * 4 + (u.output_tokens || 0) * 20) / 1e6 * yenPerUsd * 10) / 10 : 0;
+
+// ---------- 携帯料金（docomo などの請求書・料金明細 PDF） ----------
+// 個人回線を会社に精算する前提。業務の割合（%）を掛けた額を「通信費」で下書きに入れる。
+const PHONE_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['carrier', 'billing_month', 'issue_date', 'total', 'device_installment', 'lines', 'confidence', 'note'],
+  properties: {
+    carrier: { type: 'string', description: '請求元（例：NTTドコモ）' },
+    billing_month: { type: 'string', description: '何月ご請求分か。YYYY-MM。読めなければ空' },
+    issue_date: { type: 'string', description: '請求書の発行日・請求確定日（YYYY-MM-DD）。無ければ空' },
+    total: { type: 'integer', description: 'ご請求金額の合計（税込・円）' },
+    device_installment: { type: 'integer', description: '合計のうち端末代（分割支払金・割賦）の額。無ければ 0' },
+    lines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['number_last4', 'amount'], properties: { number_last4: { type: 'string', description: '電話番号の下4桁' }, amount: { type: 'integer', description: 'その回線の請求額（税込・円）' } } }, description: '回線ごとの請求額。1回線なら1件' },
+    confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+    note: { type: 'string', description: '気になる点（読めない・複数月が混ざる など）。無ければ空' },
+  },
+};
+const PHONE_PROMPT = `これは日本の携帯電話会社（主に NTTドコモ）の請求書または料金明細の PDF です。
+- billing_month は「YYYY年M月ご請求分」の年月（利用月ではなく請求月）を YYYY-MM で。
+- total はご請求金額の合計（税込）。dポイント充当などで減っていれば、減った後の実際の請求額。
+- device_installment は合計に含まれる端末代（分割支払金・割賦金）。
+- lines は電話番号ごとの請求額。番号は下4桁だけ。
+- 読めない項目は空文字か 0 にし、confidence を low にして note に理由を書く。推測で埋めない。`;
+export function buildPhoneRequest(b64) {
+  return {
+    model: READ_MODEL, max_tokens: 4000,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: PHONE_SCHEMA } },
+    fallbacks: 'default',
+    messages: [{ role: 'user', content: [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64 } }, { type: 'text', text: PHONE_PROMPT }] }],
+  };
+}
+const lastDay = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`; };
+// 返事 → 下書き1行。ratio は業務の割合（1〜100）
+export function parsePhoneResponse(res, data, ratio = 100) {
+  if (!res || res.type === 'error') throw new Error((res && res.error && res.error.message) || '読み取りに失敗しました');
+  if (res.stop_reason === 'refusal') throw new Error('この PDF は読み取れませんでした');
+  const t = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  let j; try { j = JSON.parse(t); } catch { throw new Error('読み取り結果を開けませんでした'); }
+  const bm = /^\d{4}-\d{2}$/.test(j.billing_month || '') ? j.billing_month : '';
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(j.issue_date || '') ? j.issue_date : bm ? lastDay(bm) : '';
+  const total = Math.max(0, Math.round(Number(j.total) || 0)), dev = Math.max(0, Math.round(Number(j.device_installment) || 0));
+  const r = Math.min(100, Math.max(1, Math.round(Number(ratio) || 100)));
+  const amount = Math.round(total * r / 100);
+  const carrier = /docomo|ドコモ/i.test(j.carrier || '') || !K.norm(j.carrier) ? 'NTTドコモ' : K.norm(j.carrier);
+  const lines = (j.lines || []).filter(l => l && l.amount > 0);
+  const notes = [K.norm(j.note)];
+  if (lines.length > 1) notes.push(`回線が${lines.length}つ（${lines.map(l => `${l.number_last4 || '?'}：${Number(l.amount).toLocaleString('ja-JP')}円`).join('・')}）。自分の回線分だけにするなら金額を直す`);
+  if (dev) notes.push(`端末代 ${dev.toLocaleString('ja-JP')}円を含む`);
+  // 同じ月の携帯代がもう入っていないか（カード明細から入れた分も含む）
+  const ym = date.slice(0, 7);
+  const dup = ym && (data.entries || []).find(e => /docomo|ドコモ/i.test(e.vendor || '') && (e.date || '').slice(0, 7) === ym);
+  if (dup) notes.push('同じ月のドコモの明細がもう入っている（カード明細と二重にしないよう確認）');
+  const low = j.confidence === 'low' || !date || !total || lines.length > 1;
+  const memo = `${bm ? `${Number(bm.slice(0, 4))}年${Number(bm.slice(5))}月ご請求分 ` : ''}請求額${total.toLocaleString('ja-JP')}円${r < 100 ? `×業務${r}%` : ''}（個人携帯）`;
+  return { key: `phone-${bm}-${total}`, date, vendor: `${carrier}（個人携帯）`, amount, total, ratio: r, memo, cat: '通信費', payment: '不明', people: 0, confidence: low ? 'low' : (j.confidence || 'medium'), note: notes.filter(Boolean).join(' ／ '), dup: dup ? dup.id : '', checked: !low && !dup };
+}
