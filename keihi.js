@@ -47,18 +47,23 @@ const catOpts = (sel, blank = true) => (blank ? `<option value="">費目を選�
 const srcPill = e => e.src === 'gmail' ? `<span class="pill ai">Gmail${e.ai ? '・AI' : ''}</span>` : e.src === 'card' ? '<span class="pill">カード</span>' : e.src === 'photo' ? '<span class="pill">写真</span>' : e.src === 'phone' ? '<span class="pill">携帯PDF</span>' : e.src === 'excel' ? '<span class="pill">Excel</span>' : '';
 const evIcons = e => (e.photo ? (e.photoMime === 'application/pdf' ? '📄' : '📷') : '') + (e.receipt && e.receipt.pdfUrl ? '📄' : '');
 function entRow(e) {
-  const warn = !K.norm(e.vendor) || /内容未記入/.test(e.vendor) || (K.MEAL_CATS.includes(e.cat) && !(e.people > 0) && e.src !== 'excel');
+  const warn = needsCheck(e);
   return `<div class="ent" data-ent="${esc(e.id)}"><div class="d">${e.dateUnknown ? '—' : md(e.date)}</div><div class="n"><b>${esc(e.vendor || '（支払先なし）')}</b><span class="pill">${esc(e.cat)}</span>${srcPill(e)}${warn ? '<span class="pill w">要確認</span>' : ''}<span class="small muted">${evIcons(e)} ${esc(e.memo || '')}</span></div><div class="a">${yen(e.amount)}</div></div>`;
 }
+// 要確認（支払先なし・飲食で人数なし）
+const needsCheck = e => !K.norm(e.vendor) || /内容未記入/.test(e.vendor) || (K.MEAL_CATS.includes(e.cat) && !(e.people > 0) && e.src !== 'excel');
 function viewMonth() {
-  const [y, m] = S.ym.split('-').map(Number), list = K.entriesOf(S.data.entries, y, m), total = list.reduce((t, e) => t + Number(e.amount), 0);
-  const byCat = K.CAT_NAMES.map(c => [c, list.filter(e => e.cat === c).reduce((t, e) => t + Number(e.amount), 0)]).filter(x => x[1]);
+  const [y, m] = S.ym.split('-').map(Number), all = K.entriesOf(S.data.entries, y, m), sum = l => l.reduce((t, e) => t + Number(e.amount), 0);
+  const byCat = K.CAT_NAMES.map(c => { const l = all.filter(e => e.cat === c); return [c, sum(l), l.length]; }).filter(x => x[2]);
+  const warnN = all.filter(needsCheck).length;
+  const f = S.fcat || '', list = f === '要確認' ? all.filter(needsCheck) : f ? all.filter(e => e.cat === f) : all;
   const pend = S.data.imports.pending.length;
+  const chip = (key, label) => `<button type="button" class="chip ${f === key ? 'on' : ''}" data-fcat="${esc(key)}">${label}</button>`;
   return `<div class="sw"><button data-ym="-1">◀</button><b>${y}年${m}月</b><button data-ym="1">▶</button></div>
   ${pend ? `<div class="note">✉️ Gmail の領収書で、入れるか決めていないものが ${pend} 件あります。<a href="#add">まとめ入力 →</a></div>` : ''}
-  <div class="sum"><div><small>合計</small><b>${yen(total)}</b></div><div><small>件数</small><b>${list.length}</b></div></div>
-  ${byCat.length ? `<div class="card small">${byCat.map(([c, v]) => `<span class="pill">${c} ${yen(v)}</span>`).join(' ')}</div>` : ''}
-  <div class="card">${list.length ? list.map(entRow).join('') : '<p class="muted">この月の明細はまだありません。下の「＋1件」か「まとめ入力」から入れてください。</p>'}</div>
+  ${all.length ? `<div class="chips">${chip('', `すべて ${yen(sum(all))}`)}${byCat.map(([c, v, n]) => chip(c, `${c} ${yen(v)}<small class="muted">（${n}）</small>`)).join('')}${warnN ? chip('要確認', `⚠️ 要確認 ${warnN}件`) : ''}</div>` : ''}
+  <div class="sum"><div><small>合計</small><b>${yen(sum(list))}</b></div><div><small>件数</small><b>${list.length}</b></div>${f && f !== '要確認' && sum(all) ? `<div><small>月の中の割合</small><b>${Math.round(sum(list) / sum(all) * 100)}%</b></div>` : ''}</div>
+  <div class="card">${list.length ? list.map(entRow).join('') : f && all.length ? `<p class="muted">この月の「${esc(f)}」はありません。</p>` : '<p class="muted">この月の明細はまだありません。下の「＋1件」か「まとめ入力」から入れてください。</p>'}</div>
   <button class="primary fab" data-new>＋1件</button>`;
 }
 function entryForm(e) {
@@ -403,6 +408,7 @@ document.addEventListener('click', async ev => {
   const D = t.dataset;
   if (D.close !== undefined) return closeSheet();
   if (D.ym) { S.ym = addYm(S.ym, Number(D.ym)); return render(); }
+  if (D.fcat !== undefined) { S.fcat = S.fcat === D.fcat ? '' : D.fcat; return render(); }
   if (D.yr) { S.year += Number(D.yr); return render(); }
   if (D.new !== undefined) return entryForm(null);
   if (D.ent) return entryForm(S.data.entries.find(e => e.id === D.ent));
