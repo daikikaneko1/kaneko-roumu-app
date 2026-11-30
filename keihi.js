@@ -54,16 +54,17 @@ function entRow(e) {
 const needsCheck = e => !K.norm(e.vendor) || /内容未記入/.test(e.vendor) || (K.MEAL_CATS.includes(e.cat) && !(e.people > 0) && e.src !== 'excel');
 function viewMonth() {
   const [y, m] = S.ym.split('-').map(Number), all = K.entriesOf(S.data.entries, y, m), sum = l => l.reduce((t, e) => t + Number(e.amount), 0);
-  const byCat = K.CAT_NAMES.map(c => { const l = all.filter(e => e.cat === c); return [c, sum(l), l.length]; }).filter(x => x[2]);
+  const byCat = K.CAT_NAMES.map(c => { const l = all.filter(e => e.cat === c); return [c, sum(l), l.length]; }).sort((a, b) => (b[2] > 0) - (a[2] > 0));
   const warnN = all.filter(needsCheck).length;
   const f = S.fcat || '', list = f === '要確認' ? all.filter(needsCheck) : f ? all.filter(e => e.cat === f) : all;
   const pend = S.data.imports.pending.length;
-  const chip = (key, label) => `<button type="button" class="chip ${f === key ? 'on' : ''}" data-fcat="${esc(key)}">${label}</button>`;
+  const chip = (key, label, zero) => `<button type="button" class="chip ${f === key ? 'on' : ''} ${zero ? 'zero' : ''}" data-fcat="${esc(key)}">${label}</button>`;
   return `<div class="sw"><button data-ym="-1">◀</button><b>${y}年${m}月</b><button data-ym="1">▶</button></div>
   ${pend ? `<div class="note">✉️ Gmail の領収書で、入れるか決めていないものが ${pend} 件あります。<a href="#add">まとめ入力 →</a></div>` : ''}
-  ${all.length ? `<div class="chips">${chip('', `すべて ${yen(sum(all))}`)}${byCat.map(([c, v, n]) => chip(c, `${c} ${yen(v)}<small class="muted">（${n}）</small>`)).join('')}${warnN ? chip('要確認', `⚠️ 要確認 ${warnN}件`) : ''}</div>` : ''}
+  <p class="small muted" style="margin:4px 2px 0">費目をタップすると、その費目だけ表示（もう一度で全部）</p>
+  <div class="chips">${chip('', `すべて ${yen(sum(all))}`)}${byCat.map(([c, v, n]) => chip(c, n ? `${c} ${yen(v)}<small class="muted">（${n}）</small>` : c, !n)).join('')}${warnN ? chip('要確認', `⚠️ 要確認 ${warnN}件`) : ''}</div>
   <div class="sum"><div><small>合計</small><b>${yen(sum(list))}</b></div><div><small>件数</small><b>${list.length}</b></div>${f && f !== '要確認' && sum(all) ? `<div><small>月の中の割合</small><b>${Math.round(sum(list) / sum(all) * 100)}%</b></div>` : ''}</div>
-  <div class="card">${list.length ? list.map(entRow).join('') : f && all.length ? `<p class="muted">この月の「${esc(f)}」はありません。</p>` : '<p class="muted">この月の明細はまだありません。下の「＋1件」か「まとめ入力」から入れてください。</p>'}</div>
+  <div class="card">${list.length ? list.map(entRow).join('') + '<p class="small muted" style="margin:8px 0 0">明細をタップすると、費目や金額を直せます</p>' : f && all.length ? `<p class="muted">この月の「${esc(f)}」はありません。</p>` : '<p class="muted">この月の明細はまだありません。下の「＋1件」か「まとめ入力」から入れてください。</p>'}</div>
   <button class="primary fab" data-new>＋1件</button>`;
 }
 function entryForm(e) {
