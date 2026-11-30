@@ -1,0 +1,6 @@
+# vendor（社長メニューの地球儀用）
+
+- `globe.gl.min.js` … globe.gl 2.46.2（three.js 同梱）。MIT License — https://github.com/vasturiano/globe.gl
+- `earth-day.jpg` … three-globe 2.45.6 の example 画像（NASA Blue Marble 由来・パブリックドメイン）。MIT License — https://github.com/vasturiano/three-globe
+
+CDN に頼らず自前で配信（社内アプリなので外部サービスが止まっても開けるように）。
