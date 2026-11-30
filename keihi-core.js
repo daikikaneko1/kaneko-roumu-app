@@ -44,6 +44,12 @@ export const newId = () => 'k' + Date.now().toString(36) + Math.random().toStrin
 export const ymOf = d => String(d || '').slice(0, 7);
 export const yearOf = d => Number(String(d || '').slice(0, 4));
 export const monthOf = d => Number(String(d || '').slice(5, 7));
+// 会社の年度は3月決算：4月〜翌3月。fy=2026 は 2026-04〜2027-03
+export const FY_MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
+export const fyOf = d => { const y = yearOf(d), m = monthOf(d); return m >= 4 ? y : y - 1; };
+export const fyIdx = m => (m + 8) % 12; // 4月→0 … 3月→11
+export const fyCalYear = (fy, m) => m >= 4 ? fy : fy + 1;
+export const fyLabel = fy => `${fy}年度`;
 export const yen = n => '¥' + Math.round(Number(n) || 0).toLocaleString('ja-JP');
 const man = n => (Math.round((Number(n) || 0) / 1000) / 10).toLocaleString('ja-JP') + '万円';
 const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : 0;
@@ -94,18 +100,19 @@ export function validEntry(e) {
 }
 export function upsert(list, e) { const i = list.findIndex(x => x.id === e.id); const out = [...list]; if (i >= 0) out[i] = e; else out.push(e); return out; }
 export const sortEntries = list => [...list].sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.created || '').localeCompare(b.created || ''));
-export const entriesOf = (list, year, month) => sortEntries(list.filter(e => yearOf(e.date) === year && (!month || monthOf(e.date) === month)));
+// year は年度（4月〜翌3月）。month を付けると、その年度の中のその月
+export const entriesOf = (list, year, month) => sortEntries(list.filter(e => fyOf(e.date) === year && (!month || monthOf(e.date) === month)));
 export const vendorsOf = list => [...new Set(list.map(e => norm(e.vendor)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
 export const hasEvidence = e => !!(e.photo || (e.receipt && (e.receipt.pdfUrl || e.receipt.mailUrl)));
 
-// ---------- 集計（元の「年間サマリー」と同じ形：費目 × 1〜12月） ----------
+// ---------- 集計（元の「年間サマリー」と同じ形：費目 × 4月〜3月。配列の0番目が4月） ----------
 export function yearSummary(list, year) {
   const rows = CAT_NAMES.map(cat => ({ cat, m: Array(12).fill(0), total: 0, share: 0 }));
   const by = Object.fromEntries(rows.map(r => [r.cat, r]));
   const months = Array(12).fill(0), counts = Array(12).fill(0);
   for (const e of list) {
-    if (yearOf(e.date) !== year || !by[e.cat]) continue;
-    const i = monthOf(e.date) - 1, a = Math.round(Number(e.amount) || 0);
+    if (fyOf(e.date) !== year || !by[e.cat]) continue;
+    const i = fyIdx(monthOf(e.date)), a = Math.round(Number(e.amount) || 0);
     by[e.cat].m[i] += a; by[e.cat].total += a; months[i] += a; counts[i]++;
   }
   const total = months.reduce((s, x) => s + x, 0);
@@ -115,8 +122,8 @@ export function yearSummary(list, year) {
     year, rows, months, counts, total,
     activeMonths: active.length,
     avg: active.length ? Math.round(total / active.length) : 0,
-    maxMonth: active.length ? active.reduce((a, b) => b.v > a.v ? b : a).i + 1 : 0,
-    minMonth: active.length ? active.reduce((a, b) => b.v < a.v ? b : a).i + 1 : 0,
+    maxMonth: active.length ? FY_MONTHS[active.reduce((a, b) => b.v > a.v ? b : a).i] : 0,
+    minMonth: active.length ? FY_MONTHS[active.reduce((a, b) => b.v < a.v ? b : a).i] : 0,
   };
 }
 
@@ -124,10 +131,10 @@ export function yearSummary(list, year) {
 // 数字から言えることだけを書く（判断は経理）。level: info / good / warn
 export function trendComments(list, year, { today = '', sales = 0 } = {}) {
   const s = yearSummary(list, year), out = [];
-  if (!s.total) return [{ level: 'info', text: `${year}年はまだデータがありません。` }];
-  const ms = s.months.map((v, i) => ({ v, m: i + 1 })).filter(x => x.v > 0);
+  if (!s.total) return [{ level: 'info', text: `${year}年度（4月〜翌3月）はまだデータがありません。` }];
+  const ms = s.months.map((v, i) => ({ v, i, m: FY_MONTHS[i] })).filter(x => x.v > 0);
   const range = `${ms[0].m}〜${ms[ms.length - 1].m}月`;
-  out.push({ level: 'info', text: `${year}年（${range}・${s.activeMonths}か月分）の合計は${yen(s.total)}、月平均${yen(s.avg)}。いちばん多い月は${s.maxMonth}月（${yen(s.months[s.maxMonth - 1])}）、少ない月は${s.minMonth}月（${yen(s.months[s.minMonth - 1])}）。` });
+  out.push({ level: 'info', text: `${year}年度（${range}・${s.activeMonths}か月分）の合計は${yen(s.total)}、月平均${yen(s.avg)}。いちばん多い月は${s.maxMonth}月（${yen(s.months[fyIdx(s.maxMonth)])}）、少ない月は${s.minMonth}月（${yen(s.months[fyIdx(s.minMonth)])}）。` });
   // 構成比（経費率）上位
   const top = [...s.rows].filter(r => r.total).sort((a, b) => b.total - a.total);
   out.push({ level: 'info', text: '費目の割合：' + top.slice(0, 3).map(r => `${r.cat} ${pct(r.total, s.total)}%（${man(r.total)}）`).join('、') + '。' });
@@ -135,13 +142,13 @@ export function trendComments(list, year, { today = '', sales = 0 } = {}) {
   if (sales > 0) out.push({ level: 'info', text: `売上${man(sales)}に対する経費率は${(Math.round(s.total / sales * 10000) / 100).toFixed(2)}%（この表の経費だけ）。` });
   // 月の突出
   for (const x of ms) if (s.activeMonths >= 3 && x.v >= s.avg * 1.4) {
-    const r = [...s.rows].sort((a, b) => b.m[x.m - 1] - a.m[x.m - 1])[0];
-    out.push({ level: 'warn', text: `${x.m}月が月平均の${(x.v / s.avg).toFixed(1)}倍（${yen(x.v)}）。いちばん効いているのは${r.cat}の${yen(r.m[x.m - 1])}。` });
+    const r = [...s.rows].sort((a, b) => b.m[x.i] - a.m[x.i])[0];
+    out.push({ level: 'warn', text: `${x.m}月が月平均の${(x.v / s.avg).toFixed(1)}倍（${yen(x.v)}）。いちばん効いているのは${r.cat}の${yen(r.m[x.i])}。` });
   }
   // 費目ごとの突出（平均の2倍以上・5万円以上）
   for (const r of s.rows) {
     const act = r.m.filter(v => v > 0); if (act.length < 3) continue; const av = r.total / act.length;
-    r.m.forEach((v, i) => { if (v >= av * 2 && v >= 50000 && !(s.months[i] >= s.avg * 1.4 && [...s.rows].sort((a, b) => b.m[i] - a.m[i])[0] === r)) out.push({ level: 'info', text: `${r.cat}は${i + 1}月が${yen(v)}で、この費目の月平均（${yen(av)}）の${(v / av).toFixed(1)}倍。` }); });
+    r.m.forEach((v, i) => { if (v >= av * 2 && v >= 50000 && !(s.months[i] >= s.avg * 1.4 && [...s.rows].sort((a, b) => b.m[i] - a.m[i])[0] === r)) out.push({ level: 'info', text: `${r.cat}は${FY_MONTHS[i]}月が${yen(v)}で、この費目の月平均（${yen(av)}）の${(v / av).toFixed(1)}倍。` }); });
   }
   // 直近3か月の流れ
   if (ms.length >= 4) {
@@ -155,29 +162,29 @@ export function trendComments(list, year, { today = '', sales = 0 } = {}) {
     const same = s.months.map((v, i) => v > 0 && p.months[i] > 0 ? i : -1).filter(i => i >= 0);
     if (same.length) {
       const cur = same.reduce((t, i) => t + s.months[i], 0), old = same.reduce((t, i) => t + p.months[i], 0), d = Math.round((cur / old - 1) * 100);
-      out.push({ level: d > 10 ? 'warn' : 'info', text: `前年の同じ月（${same.length}か月）と比べて${d >= 0 ? '+' : ''}${d}%（${man(old)}→${man(cur)}）。` });
+      out.push({ level: d > 10 ? 'warn' : 'info', text: `前年度の同じ月（${same.length}か月）と比べて${d >= 0 ? '+' : ''}${d}%（${man(old)}→${man(cur)}）。` });
       const diffs = s.rows.map(r => { const pr = p.rows.find(x => x.cat === r.cat); const c = same.reduce((t, i) => t + r.m[i], 0), o = same.reduce((t, i) => t + pr.m[i], 0); return { cat: r.cat, c, o, d: c - o }; }).filter(x => Math.abs(x.d) >= 50000).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 3);
-      if (diffs.length) out.push({ level: 'info', text: '前年から大きく動いた費目：' + diffs.map(x => `${x.cat} ${x.d > 0 ? '+' : '−'}${man(Math.abs(x.d))}`).join('、') + '。' });
+      if (diffs.length) out.push({ level: 'info', text: '前年度から大きく動いた費目：' + diffs.map(x => `${x.cat} ${x.d > 0 ? '+' : '−'}${man(Math.abs(x.d))}`).join('、') + '。' });
     }
   }
   // AI の費用
-  const ai = list.filter(e => yearOf(e.date) === year && (e.ai || AI_RE.test(e.vendor + ' ' + (e.memo || '')) || /(^|[^A-Za-z])AI([^A-Za-z]|$)/.test(K_norm(e.vendor))));
+  const ai = list.filter(e => fyOf(e.date) === year && (e.ai || AI_RE.test(e.vendor + ' ' + (e.memo || '')) || /(^|[^A-Za-z])AI([^A-Za-z]|$)/.test(K_norm(e.vendor))));
   if (ai.length) {
-    const t = ai.reduce((a, e) => a + Number(e.amount || 0), 0), byM = Array(12).fill(0); for (const e of ai) byM[monthOf(e.date) - 1] += Number(e.amount || 0);
-    const am = byM.map((v, i) => ({ v, m: i + 1 })).filter(x => x.v > 0), last = am[am.length - 1], first = am[0];
-    out.push({ level: 'info', text: `AIのサブスクは${year}年で${yen(t)}（通信費の${pct(t, (s.rows.find(r => r.cat === '通信費') || {}).total || t)}%）。` + (am.length >= 2 ? `${first.m}月${yen(first.v)} → ${last.m}月${yen(last.v)}。` : '') });
+    const t = ai.reduce((a, e) => a + Number(e.amount || 0), 0), byM = Array(12).fill(0); for (const e of ai) byM[fyIdx(monthOf(e.date))] += Number(e.amount || 0);
+    const am = byM.map((v, i) => ({ v, m: FY_MONTHS[i] })).filter(x => x.v > 0), last = am[am.length - 1], first = am[0];
+    out.push({ level: 'info', text: `AIのサブスクは${year}年度で${yen(t)}（通信費の${pct(t, (s.rows.find(r => r.cat === '通信費') || {}).total || t)}%）。` + (am.length >= 2 ? `${first.m}月${yen(first.v)} → ${last.m}月${yen(last.v)}。` : '') });
   }
   // 交際費のペース（会社全体の枠は経理と確認）
   const k = s.rows.find(r => r.cat === '接待交際費');
   if (k.total) {
     const pace = Math.round(k.total / s.activeMonths * 12);
-    out.push({ level: pace >= KOSAI_LIMIT * 0.5 ? 'warn' : 'info', text: `接待交際費は${man(k.total)}、このままだと年${man(pace)}ペース。損金にできる枠（中小法人は年800万円）は会社全体で見るので、会社が直接払った分と合わせて経理に確認を。` });
+    out.push({ level: pace >= KOSAI_LIMIT * 0.5 ? 'warn' : 'info', text: `接待交際費は${man(k.total)}、このままだと年度で${man(pace)}ペース。損金にできる枠（中小法人は年800万円）は会社全体で見るので、会社が直接払った分と合わせて経理に確認を。` });
   }
   // 1人1万円以下の飲食（交際費から外せるかも）
-  const meals = list.filter(e => yearOf(e.date) === year && e.cat === '接待交際費' && Number(e.people) > 0 && Number(e.amount) / Number(e.people) <= MEAL_PER_PERSON);
+  const meals = list.filter(e => fyOf(e.date) === year && e.cat === '接待交際費' && Number(e.people) > 0 && Number(e.amount) / Number(e.people) <= MEAL_PER_PERSON);
   if (meals.length) out.push({ level: 'good', text: `接待交際費のうち${meals.length}件（${yen(meals.reduce((a, e) => a + Number(e.amount), 0))}）は1人あたり1万円以下の飲食。相手・人数の記録があれば交際費から外せる可能性があるので経理に伝えてください。` });
   // 記録の抜け
-  const yl = list.filter(e => yearOf(e.date) === year);
+  const yl = list.filter(e => fyOf(e.date) === year);
   const noVendor = yl.filter(e => !norm(e.vendor) || /内容未記入/.test(e.vendor)).length, noEv = yl.filter(e => !hasEvidence(e)).length;
   const noPeople = yl.filter(e => MEAL_CATS.includes(e.cat) && !(Number(e.people) > 0) && e.src !== 'excel').length;
   if (noVendor) out.push({ level: 'warn', text: `支払先・内容が空の明細が${noVendor}件。経理の確認で根拠を聞かれるので、分かるものは埋めておくと楽です。` });
@@ -216,7 +223,8 @@ export function ignorePending(data, id) { data.imports.pending = data.imports.pe
 
 // ---------- 元の Excel（経費精算集計表）から取り込む ----------
 // sheets：{ 'N月集計': { 'A4': 値, ... } }（keihi-xlsx.js の readXlsx の結果）。日付は分からないので各月1日、内容が空なら「（Excelから取込・内容未記入）」
-export function fromExcel(sheets, year, now = new Date().toISOString()) {
+// year は年度：4〜12月は year 年、1〜3月は翌年の日付にする（calendar:true なら 1〜12月とも year 年＝昔の暦年の表）
+export function fromExcel(sheets, year, now = new Date().toISOString(), { calendar = false } = {}) {
   const out = [], warn = [];
   for (const [name, cells] of Object.entries(sheets)) {
     const m = /^(\d{1,2})月集計$/.exec(name.trim()); if (!m) continue;
@@ -231,7 +239,7 @@ export function fromExcel(sheets, year, now = new Date().toISOString()) {
       if (!(amt > 0)) continue;
       const c = CAT_NAMES.includes(B) ? B : cat;
       if (!c) { warn.push(`${name} ${r}行目：費目が分からないので飛ばしました（${amt}円）`); continue; }
-      out.push({ id: newId(), date: `${year}-${String(mm).padStart(2, '0')}-01`, vendor: C || '（Excelから取込・内容未記入）', memo: '', amount: Math.round(amt), cat: c, src: 'excel', dateUnknown: true, created: now, updated: now });
+      out.push({ id: newId(), date: `${calendar ? year : fyCalYear(year, mm)}-${String(mm).padStart(2, '0')}-01`, vendor: C || '（Excelから取込・内容未記入）', memo: '', amount: Math.round(amt), cat: c, src: 'excel', dateUnknown: true, created: now, updated: now });
     }
   }
   return { entries: out, warn };
