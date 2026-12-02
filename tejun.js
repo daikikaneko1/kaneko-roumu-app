@@ -1,13 +1,14 @@
 // 作業手順書メーカー。合言葉・鍵は労務稼働予定と同じ（config.js の encToken）。
 // マスタは非公開リポジトリ kaneko-roumu-data の data/tejun/master.json（読むだけ）。
+// 中身（工程・手順・危険度・道具類）は「中身を編集」で直せる（合言葉を知っている人は全員。名簿と同じ）。変更は store.js の Sync で保存し、同時編集は取り直して重ねる。
 // 選んだ工程・表紙の入力はこの端末の localStorage にだけ残す。Excel は vendor/exceljs.min.js で作る（押したときだけ読み込む）。
 import { decryptSecret } from './crypto.js';
-import { GitHubStore } from './store.js';
+import { GitHubStore, MemoryStore, Sync } from './store.js';
 import CONFIG from './config.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const KEY = { pass: 'roumu.pass', state: 'tejun.state' };
+const KEY = { pass: 'roumu.pass', state: 'tejun.state', who: 'roumu.who', pending: 'tejun.pending' };
 const PATH = 'data/tejun/master.json';
 const PH = { 準備: 1, 本作業: 2, 後片付け: 3 };
 const CATS = [['use', '使用設備・機械'], ['tool', '使用工具・機器'], ['ppe', '安全設備・保護具'], ['mat', '使用資材'], ['lic', '必要資格']];
@@ -16,8 +17,27 @@ export const split = s => String(s || '').split(/[、,，]/).map(x => x.trim()).
 export const evalOf = p => p >= 20 ? '●●●' : p >= 15 ? '●●' : p >= 10 ? '●' : p >= 5 ? '▲▲' : p >= 1 ? '▲' : '';
 const todayStr = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
-let M = { S: [], D: {} }, demo = false;
+let M = { S: [], D: {} }, demo = false, sync = null, editMode = false;
 let st = { sel: [], kind: 'すべて', q: '', open: {}, extra: {}, removed: {}, f: {} };
+
+// ---------- マスタの変更（op）。競合したら最新に当て直す ----------
+// {t:'sec', id, d:{工程の項目}, steps:[手順…]} … 工程1つを丸ごと置き換え（無ければ追加）
+// {t:'del', id} … 工程と手順を削除
+export function applyOps(base, ops) {
+  const d = structuredClone(base || {}); d.sections = d.sections || []; d.steps = d.steps || [];
+  for (const o of ops) {
+    if (o.t === 'sec') {
+      const i = d.sections.findIndex(s => s.id === o.id), sec = { ...(i >= 0 ? d.sections[i] : {}), ...o.d, id: o.id, updatedAt: o.at };
+      if (i >= 0) d.sections[i] = sec; else d.sections.push(sec);
+      if (Array.isArray(o.steps)) {
+        const first = d.steps.findIndex(s => s.sec === o.id), rest = d.steps.filter(s => s.sec !== o.id), ins = o.steps.map(s => ({ ...s, sec: o.id }));
+        const at = first >= 0 ? d.steps.slice(0, first).filter(s => s.sec !== o.id).length : rest.length;
+        d.steps = [...rest.slice(0, at), ...ins, ...rest.slice(at)];
+      }
+    } else if (o.t === 'del') { d.sections = d.sections.filter(s => s.id !== o.id); d.steps = d.steps.filter(s => s.sec !== o.id); }
+  }
+  return d;
+}
 
 // ---------- マスタ ----------
 function load(doc) {
@@ -67,13 +87,14 @@ function renderList() {
   const rows = M.S.filter(s => (st.kind === 'すべて' || s.kind === st.kind) && (!q || [s.work, s.name, ...s.cols].join(' ').includes(q)));
   const groups = {}; rows.forEach(s => { (groups[s.work] = groups[s.work] || []).push(s); });
   const keys = Object.keys(groups);
-  if (!keys.length) { $('list').innerHTML = '<p class="empty">該当する工程がない。キーワードを変えてみて。</p>'; return; }
-  $('list').innerHTML = keys.map(w => {
+  const add = editMode ? '<button class="big sec addsec" type="button" data-new="1">＋ 工程を追加</button>' : '';
+  if (!keys.length) { $('list').innerHTML = add + '<p class="empty">該当する工程がない。キーワードを変えてみて。</p>'; return; }
+  $('list').innerHTML = add + keys.map(w => {
     const g = groups[w], all = g.every(s => st.sel.includes(s.id));
     return `<div class="grp"><span>${esc(w)} <small>${g.length}工程</small></span><button type="button" data-all="${esc(w)}">${all ? 'まとめて外す' : 'まとめて選ぶ'}</button></div>` + g.map(s => {
       const on = st.sel.includes(s.id), steps = M.D[s.id] || [], reds = steps.filter(d => d.s * d.k >= 20).length, op = st.open[s.id];
       const body = op ? `<div class="steps"><ol>${steps.map(d => { const p = d.s * d.k; return `<li>${esc(d.o)}<span class="ev ${p >= 20 ? 'r' : p >= 15 ? 'y' : ''}">${evalOf(p)}</span><div class="k">災害：${esc(d.h)}／対策：${esc(d.m)}</div></li>`; }).join('')}</ol>${s.cols.some(Boolean) ? `<p class="k">${CATS.map(([, l], i) => s.cols[i] ? esc(l) + '：' + esc(s.cols[i]) : '').filter(Boolean).join('<br>')}</p>` : ''}</div>` : '';
-      return `<div class="card${on ? ' on' : ''}"><div class="ch" data-t="${esc(s.id)}"><input type="checkbox" ${on ? 'checked' : ''} aria-label="${esc(s.name)}" tabindex="-1"><div><b>${esc(s.name)}</b><div class="meta"><span class="ph p${PH[s.ph] || 2}">${esc(s.ph)}</span><span>${steps.length}手順</span>${reds ? `<span class="ev r">●●● ${reds}</span>` : ''}</div></div><button class="more" type="button" data-o="${esc(s.id)}">${op ? '閉じる' : '中身'}</button></div>${body}</div>`;
+      return `<div class="card${on ? ' on' : ''}"><div class="ch" data-t="${esc(s.id)}"><input type="checkbox" ${on ? 'checked' : ''} aria-label="${esc(s.name)}" tabindex="-1"><div><b>${esc(s.name)}</b><div class="meta"><span class="ph p${PH[s.ph] || 2}">${esc(s.ph)}</span><span>${steps.length}手順</span>${reds ? `<span class="ev r">●●● ${reds}</span>` : ''}</div></div><span>${editMode ? `<button class="more ed" type="button" data-e="${esc(s.id)}">✏️ 編集</button>` : ''}<button class="more" type="button" data-o="${esc(s.id)}">${op ? '閉じる' : '中身'}</button></span></div>${body}</div>`;
     }).join('');
   }).join('');
 }
@@ -102,6 +123,8 @@ function bind() {
   $('filters').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; st.kind = b.dataset.k; save(); render(); });
   $('q').addEventListener('input', e => { st.q = e.target.value; renderList(); });
   $('list').addEventListener('click', e => {
+    const ed = e.target.closest('[data-e]'); if (ed) { openEditor(ed.dataset.e); return; }
+    if (e.target.closest('[data-new]')) { openEditor(null); return; }
     const o = e.target.closest('[data-o]'); if (o) { st.open[o.dataset.o] = !st.open[o.dataset.o]; renderList(); return; }
     const a = e.target.closest('[data-all]');
     if (a) { const g = M.S.filter(s => s.work === a.dataset.all), all = g.every(s => st.sel.includes(s.id)); g.forEach(s => { const i = st.sel.indexOf(s.id); if (all && i >= 0) st.sel.splice(i, 1); if (!all && i < 0) insertSorted(s.id); }); save(); render(); return; }
@@ -118,6 +141,74 @@ function bind() {
   $('tabPick').onclick = () => tab('pick'); $('tabDoc').onclick = () => tab('doc');
   $('go').onclick = () => { if (matchMedia('(max-width:860px)').matches) tab($('tabPick').getAttribute('aria-selected') === 'true' ? 'doc' : 'pick'); else $('doc').scrollIntoView({ behavior: 'smooth' }); };
   $('toXl').onclick = exportXlsx;
+  $('editBtn').onclick = () => { editMode = !editMode; $('editBtn').setAttribute('aria-pressed', editMode); $('editBtn').textContent = editMode ? '✓ 編集を終える' : '✏️ 中身を編集'; if (editMode) tab('pick'); renderList(); };
+  $('eform').addEventListener('click', onEditorClick);
+  $('eform').addEventListener('change', e => { if (e.target.matches('select[data-f=s],select[data-f=k]')) updEval(e.target.closest('.estep')); });
+  $('eform').addEventListener('submit', e => { e.preventDefault(); saveEditor(); });
+}
+
+// ---------- 中身の編集 ----------
+const opt = (n, v) => Array.from({ length: n }, (_, i) => `<option value="${i + 1}"${+v === i + 1 ? ' selected' : ''}>${i + 1}</option>`).join('');
+const stepHtml = (d = {}) => `<div class="estep"><div class="sh"><b class="sn"></b><span class="ev evx"></span><span class="sb"><button type="button" data-sm="-1" aria-label="上へ">↑</button><button type="button" data-sm="1" aria-label="下へ">↓</button><button type="button" data-sd="1" aria-label="この手順を削除">🗑</button></span></div>
+  <label>作業の順序<textarea data-f="o" rows="2">${esc(d.o)}</textarea></label>
+  <label>予想される災害<input type="text" data-f="h" value="${esc(d.h)}"></label>
+  <div class="sk"><label>重大性<select data-f="s">${opt(5, d.s || 3)}</select></label><label>可能性<select data-f="k">${opt(5, d.k || 3)}</select></label><label>誰が<input type="text" data-f="w" value="${esc(d.w)}" list="dl_who"></label></div>
+  <label>防止対策<textarea data-f="m" rows="2">${esc(d.m)}</textarea></label></div>`;
+function updEval(el) { if (!el) return; const p = +el.querySelector('[data-f=s]').value * +el.querySelector('[data-f=k]').value, e = el.querySelector('.evx'); e.textContent = `${p}点 ${evalOf(p)}`; e.className = 'ev evx ' + (p >= 20 ? 'r' : p >= 15 ? 'y' : ''); }
+function renumber() { $('esteps').querySelectorAll('.estep').forEach((el, i, a) => { el.querySelector('.sn').textContent = `手順 ${i + 1}`; el.querySelector('[data-sm="-1"]').disabled = !i; el.querySelector('[data-sm="1"]').disabled = i === a.length - 1; updEval(el); }); }
+let editing = null;
+function openEditor(id) {
+  const s = id ? byId(id) : null; editing = id;
+  const kinds = [...new Set(M.S.map(x => x.kind))], works = [...new Set(M.S.map(x => x.work))], whos = [...new Set(Object.values(M.D).flat().map(x => x.w).filter(Boolean))];
+  const v = k => esc(s ? s[k] : '');
+  $('eform').innerHTML = `<h2>${s ? '工程を編集' : '工程を追加'}</h2>
+  <datalist id="dl_kind">${kinds.map(k => `<option value="${esc(k)}">`).join('')}</datalist><datalist id="dl_work">${works.map(k => `<option value="${esc(k)}">`).join('')}</datalist><datalist id="dl_who">${whos.map(k => `<option value="${esc(k)}">`).join('')}</datalist>
+  <div class="eg"><label>工種<input type="text" id="e_kind" list="dl_kind" value="${v('kind') || (st.kind !== 'すべて' ? esc(st.kind) : '')}" placeholder="鳶・土工・共通"></label>
+  <label>作業名（まとまり）<input type="text" id="e_work" list="dl_work" value="${v('work')}" placeholder="例：枠組足場組立"></label>
+  <label>工程<select id="e_ph">${Object.keys(PH).map(p => `<option${(s ? s.ph : '本作業') === p ? ' selected' : ''}>${p}</option>`).join('')}</select></label>
+  <label class="w">工程名<input type="text" id="e_name" value="${v('name')}" required></label></div>
+  <h3>表紙に入る道具類（「、」区切り）</h3>
+  <div class="eg">${CATS.map(([k, l]) => `<label class="w">${esc(l)}<textarea id="e_${k}" rows="2">${v(k)}</textarea></label>`).join('')}
+  <label class="w">出典（元の手順書）<input type="text" id="e_src" value="${v('src')}"></label></div>
+  <h3>手順</h3><div id="esteps">${(s ? M.D[s.id] || [] : []).map(stepHtml).join('')}</div>
+  <button class="big sec" type="button" id="e_addstep" style="width:100%">＋ 手順を追加</button>
+  <p class="msg err" id="emsg"></p>
+  <div class="eacts">${s ? '<button class="big del" type="button" id="e_del">この工程を削除</button>' : '<span></span>'}<span><button class="big sec" type="button" id="e_close">やめる</button><button class="big pri" type="submit">保存</button></span></div>`;
+  renumber(); $('esheet').hidden = false; $('eform').scrollTop = 0;
+}
+function onEditorClick(e) {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'e_close') { $('esheet').hidden = true; return; }
+  if (b.id === 'e_addstep') { $('esteps').insertAdjacentHTML('beforeend', stepHtml()); renumber(); const l = $('esteps').lastElementChild; l.scrollIntoView({ block: 'center' }); l.querySelector('textarea').focus(); return; }
+  if (b.id === 'e_del') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '本当に削除する（もう一度押す）'; return; } push({ t: 'del', id: editing }); st.sel = st.sel.filter(x => x !== editing); save(); $('esheet').hidden = true; return; }
+  const row = b.closest('.estep'); if (!row) return;
+  if (b.dataset.sd) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '削除？'; return; } row.remove(); renumber(); return; }
+  if (b.dataset.sm) { const d = +b.dataset.sm, sib = d < 0 ? row.previousElementSibling : row.nextElementSibling; if (sib) { if (d < 0) sib.before(row); else sib.after(row); renumber(); } }
+}
+function newId(kind) { const pre = { 鳶: 'ST', 土工: 'SD', 共通: 'CM' }[kind] || 'US'; let n = 0; M.S.forEach(s => { const m = new RegExp('^' + pre + '(\\d+)$').exec(s.id); if (m) n = Math.max(n, +m[1]); }); return pre + String(n + 1).padStart(2, '0'); }
+function saveEditor() {
+  const g = id => $(id).value.trim(), name = g('e_name');
+  if (!name) { $('emsg').textContent = '工程名を入れてください'; return; }
+  const kind = g('e_kind') || '共通', d = { kind, work: g('e_work') || name, ph: $('e_ph').value, name, src: g('e_src') };
+  CATS.forEach(([k]) => { d[k] = split($('e_' + k).value).join('、'); });
+  const steps = [...$('esteps').querySelectorAll('.estep')].map(el => { const f = k => el.querySelector(`[data-f=${k}]`).value.trim(); return { o: f('o'), h: f('h'), s: +f('s'), k: +f('k'), m: f('m'), w: f('w') }; }).filter(x => x.o || x.h || x.m);
+  const id = editing || newId(kind);
+  push({ t: 'sec', id, d, steps });
+  if (!editing && !st.sel.includes(id)) { insertSorted(id); save(); }
+  $('esheet').hidden = true; render();
+}
+let saveTimer = null;
+function push(op) { sync.push(op); clearTimeout(saveTimer); saveTimer = setTimeout(doSave, 300); }
+async function doSave() {
+  if (sync.demo) { sync.base = sync.doc; sync.pending = []; showStatus(); return; }
+  let who = ''; try { who = localStorage.getItem(KEY.who) || ''; } catch { }
+  try { await sync.save(who); } catch (e) { showStatus(e.auth ? '保存できません：データの鍵が無効です' : '保存できませんでした。電波の良い所で開き直すと送ります'); }
+}
+function showStatus(err) {
+  const el = $('sstat'); if (!sync) return;
+  if (err) { el.textContent = '⚠ ' + err; el.style.color = 'var(--red)'; return; }
+  el.style.color = '';
+  el.textContent = sync.demo ? '体験モード（保存されません）' : sync.status === 'saving' || sync.pending.length ? '保存中…' : sync.status === 'saved' ? '保存しました' : `マスタ ${M.S.length}工程`;
 }
 
 // ---------- Excel 出力 ----------
@@ -196,25 +287,28 @@ function gate(err) {
 async function open(token) {
   $('gate').hidden = false; $('gate').innerHTML = '<p class="note" style="margin:24px 0">読み込み中…</p>';
   try {
-    const { doc } = await new GitHubStore({ ...CONFIG, path: PATH, token }).load();
-    show(doc, `マスタ ${(doc.sections || []).length}工程`);
+    await show(new GitHubStore({ ...CONFIG, path: PATH, token }), false);
   } catch (e) {
     if (e.auth) { try { localStorage.removeItem(KEY.pass); } catch { } return gate('データの鍵が無効です。管理者に連絡してください。'); }
     gate(e.message || String(e));
   }
 }
 let bound = false;
-function show(doc, status) {
-  load(doc); restore();
-  $('gate').hidden = true; $('app').hidden = false; $('sstat').textContent = status;
+async function show(store, isDemo) {
+  sync = new Sync(store, applyOps, { onChange: () => { if (sync.base) { load(sync.doc); if (bound) render(); } showStatus(); }, persist: p => { if (!isDemo) try { localStorage.setItem(KEY.pending, JSON.stringify(p)); } catch { } } });
+  sync.demo = isDemo;
+  await sync.load();
+  try { const p = JSON.parse(localStorage.getItem(KEY.pending) || '[]'); if (!isDemo && p.length) { sync.pending = p; load(sync.doc); doSave(); } } catch { }
+  restore();
+  $('gate').hidden = true; $('app').hidden = false; $('editBtn').hidden = false;
   if (!bound) { bind(); bound = true; }
-  tab('pick'); render();
+  tab('pick'); render(); showStatus();
 }
 async function boot() {
   if (new URLSearchParams(location.search).get('demo') === '1') {
     demo = true;
     const r = await fetch('tejun-demo.json'); if (!r.ok) return gate('体験用データがありません');
-    return show(await r.json(), '体験モード（架空のデータ）');
+    return show(new MemoryStore(await r.json()), true);
   }
   let pass = null; try { pass = localStorage.getItem(KEY.pass); } catch { }
   if (!pass) return gate();

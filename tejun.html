@@ -17,6 +17,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1424);--panel:light-dark(#f4f6fa,#161f33);--line:light-dark(#d5dbe6,#2a3650);--ink:light-dark(#121826,#e9edf5);--sub:light-dark(#5a6475,#9aa6bb);--navy:light-dark(#2b3a55,#8fb0e8);--navyBg:#2b3a55;--yel:#F5B700;--yelSoft:light-dark(#fff4cc,#3a3110);--red:light-dark(#C00000,#ff6b6b);--redSoft:light-dark(#fde2e2,#3b1616);--sel:light-dark(#eef3ff,#1a2846)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Hiragino Sans",system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .gut{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
@@ -102,6 +103,28 @@ input[type=search],input[type=text],input[type=date],textarea{width:100%;font:16
 .topbar a{color:var(--ink)}
 .login{max-width:420px;margin:40px auto;display:grid;gap:12px}
 .login input{min-height:48px}
+.src button[aria-pressed=true]{background:var(--yel);color:#1a1a1a;border-color:var(--yel);font-weight:700}
+.addsec{width:100%;margin:4px 0 6px}
+.more.ed{color:#8a5a00}
+.sheet{position:fixed;inset:0;background:color-mix(in srgb,#000 45%,transparent);display:flex;justify-content:center;align-items:flex-end;z-index:20}
+.panel{background:var(--bg);width:min(760px,100%);max-height:92vh;overflow:auto;border-radius:14px 14px 0 0;padding:20px max(16px,4vw) calc(20px + env(safe-area-inset-bottom,0px))}
+@media(min-width:700px){.sheet{align-items:center}.panel{border-radius:14px}}
+.panel h3{font-size:15px;margin:18px 0 8px;color:var(--navy)}
+.panel label{display:block;font-size:13px;font-weight:700;color:var(--sub)}
+.panel label input,.panel label textarea,.panel label select{margin-top:3px;color:var(--ink);font-weight:400}
+.panel select{width:100%;font:16px system-ui,sans-serif;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.eg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.eg .w{grid-column:1/-1}
+@media(max-width:560px){.eg{grid-template-columns:minmax(0,1fr)}}
+.estep{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;display:grid;gap:8px;background:var(--panel)}
+.estep .sh{display:flex;align-items:center;gap:8px}
+.estep .sb{margin-left:auto;display:flex;gap:4px}
+.estep .sb button{min-width:40px;height:40px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;font-size:15px;cursor:pointer}
+.estep .sb button:disabled{opacity:.3}
+.sk{display:grid;grid-template-columns:5em 5em minmax(0,1fr);gap:8px}
+.eacts{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px;position:sticky;bottom:calc(-20px - env(safe-area-inset-bottom,0px));background:var(--bg);padding-block:10px}
+.eacts span{display:flex;gap:8px}
+.big.del{background:var(--bg);color:var(--red);border-color:var(--red)}
 </style>
 </head>
 <body>
@@ -112,6 +135,7 @@ input[type=search],input[type=text],input[type=date],textarea{width:100%;font:16
       <h1>作業手順書メーカー</h1>
       <p>工程を選ぶ → 表紙が自動で埋まる → Excelで出力</p>
     </div>
+    <div class="src"><button id="editBtn" type="button" aria-pressed="false" hidden>✏️ 中身を編集</button></div>
   </div>
 </header>
 <div id="gate" class="gut"></div>
@@ -164,6 +188,7 @@ input[type=search],input[type=text],input[type=date],textarea{width:100%;font:16
   <div style="display:flex;gap:8px"><button class="clr" id="clear" type="button">クリア</button><button id="go" type="button">表紙・出力へ</button></div>
 </div></div>
 </div>
+<div class="sheet" id="esheet" hidden><form class="panel" id="eform" autocomplete="off" role="dialog" aria-label="工程の編集"></form></div>
 <script type="module" src="tejun.js"></script>
 </body>
 </html>
