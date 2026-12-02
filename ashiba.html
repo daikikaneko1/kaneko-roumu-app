@@ -96,9 +96,7 @@ h2.sec{font-size:22px;margin:0 0 10px;border-top:2px solid var(--ink);padding-to
 <label for="shift">配置（左右のずれ）</label>
 <input type="range" id="shift" min="-100" max="100" value="0">
 <div class="row2"><span>左寄せ</span><span>中央</span><span>右寄せ</span></div>
-<label for="gapin">布板どうしのすき間（mm）</label>
-<input type="number" id="gapin" min="0" max="100" step="1" inputmode="numeric">
-<span class="small">現場の実測値に直せます</span>
+<p class="small" style="margin:12px 0 0">布板どうしのすき間は <b id="gapin"></b>mm で計算</p>
 </aside>
 </div>
 
@@ -110,10 +108,9 @@ h2.sec{font-size:22px;margin:0 0 10px;border-top:2px solid var(--ink);padding-to
 
 <div class="band cols" style="padding-top:0">
 <section>
-<h2 class="sec">部材寸法（編集できます）</h2>
-<p class="small" style="margin-top:0">値を変えると即反映、この端末に保存。<span class="tag k">確認</span>＝資料で確認済　<span class="tag s">推定</span>＝要実測</p>
+<h2 class="sec">部材寸法（計算に使う値）</h2>
+<p class="small" style="margin-top:0">寸法は会社で管理（変更は管理者へ）。<span class="tag k">確認</span>＝資料で確認済　<span class="tag s">推定</span>＝要実測</p>
 <div class="scroll"><table id="parts"><thead><tr><th>部材</th><th>寸法 mm</th><th>根拠</th></tr></thead><tbody></tbody></table></div>
-<button class="reset" id="reset">初期値に戻す</button>
 </section>
 <section>
 <h2 class="sec">法令の基準</h2>
@@ -146,11 +143,11 @@ const DEF={
   boards:[{key:'w',lb:'布板（アンチ）',v:490,src:'k',note:'NDN系 490幅（日建カタログ図）'},{key:'h',lb:'ハーフ布板',v:240,src:'k',note:'NDN24系 240幅（同）'}]}
 };
 const LAW={gap:120,inter:30,width:400};
-const KEY='ashiba-gap-v1';
+const KEY='ashiba-gap-view-v2';
 const clone=o=>JSON.parse(JSON.stringify(o));
 let P=clone(DEF),st={sys:'nd',si:1,n:{w:1,h:1},shift:0,g:10};
-try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s){P=s.P||P;st=Object.assign(st,s.st||{})}}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({P,st}))}catch(e){}};
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s){st=Object.assign(st,s.st||{},{g:10})}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({st}))}catch(e){}};
 const $=id=>document.getElementById(id);
 const f1=x=>(Math.round(x*10)/10).toLocaleString('ja-JP');
 const cm=x=>f1(x/10);
@@ -178,7 +175,7 @@ function renderControls(){
  $('sys').innerHTML=Object.keys(P).map(k=>`<button data-k="${k}" aria-pressed="${k===st.sys}">${P[k].name}</button>`).join('');
  $('span').innerHTML=p.spans.map((s,i)=>`<button data-i="${i}" aria-pressed="${i===st.si}">${s.lb}<span class="small"> ${s.v}</span></button>`).join('');
  $('boards').innerHTML=p.boards.map(b=>`<div class="stepper"><span class="nm">${b.lb} <span class="small">${b.v}mm</span></span><button data-b="${b.key}" data-d="-1" aria-label="${b.lb}を減らす">−</button><output class="num">${st.n[b.key]||0}</output><button data-b="${b.key}" data-d="1" aria-label="${b.lb}を増やす">＋</button></div>`).join('');
- $('shift').value=st.shift;$('gapin').value=st.g;
+ $('shift').value=st.shift;$('gapin').textContent=st.g;
 }
 
 function draw(){
@@ -231,7 +228,7 @@ function renderParts(){
   rows.push([k,'D',-1,p.name+' 建地外径',p.D]);
   p.spans.forEach((s,i)=>rows.push([k,'spans',i,p.name+' '+s.lb+'（芯々）',s]));
   p.boards.forEach((b,i)=>rows.push([k,'boards',i,p.name+' '+b.lb+' 幅',b]));});
- $('parts').tBodies[0].innerHTML=rows.map(([k,g,i,l,o])=>`<tr><td>${l}</td><td><input type="number" step="0.1" value="${o.v}" data-k="${k}" data-g="${g}" data-i="${i}" aria-label="${l}"></td><td><span class="tag ${o.src}">${o.src==='k'?'確認':'推定'}</span> <span class="small">${o.note}</span></td></tr>`).join('');
+ $('parts').tBodies[0].innerHTML=rows.map(([k,g,i,l,o])=>`<tr><td>${l}</td><td class="n num">${o.v}</td><td><span class="tag ${o.src}">${o.src==='k'?'確認':'推定'}</span> <span class="small">${o.note}</span></td></tr>`).join('');
 }
 
 function all(){renderControls();draw();renderCombos();save()}
@@ -241,11 +238,8 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,tr.pick')
  else if(t.dataset.i&&t.closest('#span')){st.si=+t.dataset.i;all()}
  else if(t.dataset.b){const b=t.dataset.b;st.n[b]=Math.max(0,Math.min(6,(st.n[b]||0)+ +t.dataset.d));all()}
  else if(t.matches('tr.pick')){st.n={w:+t.dataset.w,h:+t.dataset.h};st.shift=0;all()}
- else if(t.id==='reset'){P=clone(DEF);renderParts();all()}});
+});
 $('shift').addEventListener('input',e=>{st.shift=+e.target.value;draw();save()});
-$('gapin').addEventListener('input',e=>{const v=parseFloat(e.target.value);if(!isNaN(v)&&v>=0){st.g=v;draw();renderCombos();save()}});
-$('parts').addEventListener('input',e=>{const t=e.target,v=parseFloat(t.value);if(isNaN(v)||v<=0)return;const p=P[t.dataset.k];
- if(t.dataset.g==='D')p.D.v=v;else p[t.dataset.g][+t.dataset.i].v=v;renderControls();draw();renderCombos();save()});
 const ro=new ResizeObserver(draw);ro.observe($('fig'));
 renderParts();all();
 }
