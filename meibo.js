@@ -1,0 +1,290 @@
+// 作業員名簿（カード表示）。合言葉・鍵は労務稼働予定と同じ（config.js の encToken）。
+// データは非公開リポジトリ kaneko-roumu-data の data/meibo/meibo.json。生年月日の日・住所・電話・健診は持たない。
+import { decryptSecret } from './crypto.js';
+import { GitHubStore, MemoryStore, Sync } from './store.js';
+import CONFIG from './config.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const KEY = { pass: 'roumu.pass', who: 'roumu.who', grp: 'meibo.grp', pending: 'meibo.pending' };
+const PATH = 'data/meibo/meibo.json';
+const TODAY = new Date(Date.now() + 9 * 3600e3); // 日本時間
+const todayStr = () => TODAY.toISOString().slice(0, 10);
+const dLab = d => { const [, m, dd] = d.split('-'); return `${+m}/${+dd}`; };
+const sl = s => String(s || '').replace(/-/g, '/');
+const TR = { 鳶: '--tobi', 土工: '--doko', 管理: '--kan' };
+const RO = { 番頭: 0, 管理者: 1, 特級職長: 2, 一級職長: 3, 職長: 4, 職長教育修了: 5 };
+const ORG = ['金子建設工業', '瀬川架設', '鈴高組', 'ハルク', '真耀建設', '彩友興業', '彩友興業（桜聖）', '伸羽', '金富建設工業', '根本建設', '新和建設', '大村建設'];
+
+// ---------- データの変更（op）。競合したら最新に op を当て直す（store.js の Sync） ----------
+export function applyOps(base, ops) {
+  const d = structuredClone(base || {});
+  d.workers = d.workers || {}; d.dispatch = d.dispatch || {};
+  for (const o of ops) {
+    if (o.t === 'w') d.workers[o.id] = { ...(d.workers[o.id] || {}), ...o.d, updatedAt: o.at };
+    else if (o.t === 'wdel') delete d.workers[o.id];
+    else if (o.t === 'quals') d.quals = o.items;
+  }
+  return d;
+}
+
+// ---------- 年齢・経験（生年月＝YYYY-MM、経験開始＝YYYY-MM-DD） ----------
+const yrs = (y, m, dd = 1) => { let a = TODAY.getUTCFullYear() - y; const mm = TODAY.getUTCMonth() + 1 - m; if (mm < 0 || (mm === 0 && TODAY.getUTCDate() < dd)) a--; return a; };
+const ageOf = p => { const m = /^(\d{4})-(\d{2})/.exec(p.by || ''); return m ? yrs(+m[1], +m[2]) : (p.a === '' || p.a == null ? null : +p.a); };
+const expOf = p => { const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(p.s || ''); return m ? yrs(+m[1], +m[2], +(m[3] || 1)) : null; };
+
+// ---------- 資格マスタ（資格管理台帳 v4「資格取得要件一覧」「CCUS判定基準」より） ----------
+const GROUPS = ['国家資格・技能士', '安全衛生教育', '特別教育', '技能講習'];
+const SCOPES = ['共通', '鳶', '土工', '非表示'];
+// f=正式名（作業員データの照合キー） sh=カード表示名 g=区分 sc=表示する職種 rq=必須の職種
+const DEFQ = [
+  ['建築施工管理技士1級1次', '1級施工 1次', 0, '共通'], ['建築施工管理技士1級2次', '1級施工 2次', 0, '共通'], ['建築施工管理技士2級1次', '2級施工 1次', 0, '共通'], ['建築施工管理技士2級2次', '2級施工 2次', 0, '共通'],
+  ['とび技能士1級', 'とび技能士1級', 0, '鳶'], ['とび技能士2級', 'とび技能士2級', 0, '鳶'], ['とび技能士3級', 'とび技能士3級', 0, '鳶'], ['クレーン限定', 'クレーン限定', 0, '鳶'], ['コンクリート打込締固め工1級', '打込締固め工1級', 0, '土工'],
+  ['職長・安責者教育', '職長・安責者', 1, '共通'], ['安責者能力向上教育', '安責 能力向上', 1, '共通'], ['玉掛再教育', '玉掛 再教育', 1, '共通'], ['丸鋸取扱安全衛生教育', '丸鋸', 1, '共通'],
+  ['フルハーネス型安全帯', 'フルハーネス', 2, '共通', ['鳶', '土工']], ['足場作業従事者', '足場従事者', 2, '共通', ['鳶', '土工']], ['ロープ高所作業特別教育', 'ロープ高所', 2, '非表示'], ['酸欠（第1種）', '酸欠 1種', 2, '共通'],
+  ['登録鳶・土工基幹技能者', '基幹技能者(鳶)', 3, '鳶'], ['登録土工基幹技能者', '基幹技能者(土工)', 3, '土工'], ['足場作業主任者', '足場主任者', 3, '共通'], ['玉掛け', '玉掛け', 3, '共通', ['鳶']], ['鉄骨作業主任者', '鉄骨主任者', 3, '共通'], ['型枠支保工作業主任者', '型枠支保工主任者', 3, '共通'], ['地山掘削土止支保工主任者', '地山・土止主任者', 3, '土工'], ['フォークリフト', 'フォークリフト', 3, '共通'], ['高所作業車', '高所作業車', 3, '共通'], ['移動式クレーン（小型）', '小型移動式クレーン', 3, '共通'], ['酸欠・硫化水素作業主任者', '酸欠硫化水素主任者', 3, '共通'], ['石綿作業主任者', '石綿主任者', 3, '共通'],
+  ['車両系建設機械（整地等）', '車両系(整地)', 3, '非表示'], ['車両系建設機械（解体）', '車両系(解体)', 3, '非表示'], ['車両系建設機械（基礎工事）', '車両系(基礎)', 3, '非表示'], ['コンクリート造工作物解体等作業主任者', 'コンクリ解体主任者', 3, '非表示'], ['木造建築物組立等作業主任者', '木造組立主任者', 3, '非表示'], ['ガス溶接', 'ガス溶接', 3, '非表示'],
+].map(([f, sh, g, sc, rq]) => ({ f, sh, g: GROUPS[g], sc, rq: rq || [] }));
+const cleanQ = items => (Array.isArray(items) && items.length ? items.filter(x => x && x.f).map(x => ({ f: String(x.f), sh: String(x.sh || x.f), g: GROUPS.includes(x.g) ? x.g : GROUPS[3], sc: SCOPES.includes(x.sc) ? x.sc : '共通', rq: Array.isArray(x.rq) ? x.rq.filter(r => r === '鳶' || r === '土工') : [], custom: !!x.custom })) : DEFQ.map(x => ({ ...x, rq: [...x.rq] })));
+
+let sync = null, saveTimer = null, P = [], QS = cleanQ(null), DISP = {}, dsel = '', editing = null, delArmed = false;
+const canWrite = true; // 合言葉を知っている人は直せる（山積みと同じ）
+
+const forT = t => GROUPS.map(g => [g, QS.filter(x => x.g === g && x.sc !== '非表示' && (x.sc === '共通' || t === '管理' || x.sc === t))]).filter(g => g[1].length);
+const reqOf = t => QS.filter(x => x.rq.includes(t));
+const lacks = p => (p.q.length ? reqOf(p.t).filter(x => !p.q.includes(x.f)) : []);
+
+// ---------- 起動・合言葉 ----------
+async function boot() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('demo') === '1') {
+    const r = await fetch('meibo-demo.json'); if (!r.ok) return gate('体験用データがありません');
+    return start(new MemoryStore(await r.json()), true);
+  }
+  if (!CONFIG.encToken) return gate('まだ準備中です。管理者に連絡してください。');
+  const pass = localStorage.getItem(KEY.pass);
+  if (!pass) return login();
+  const token = await decryptSecret(CONFIG.encToken, pass);
+  if (!token) { localStorage.removeItem(KEY.pass); return login('合言葉が違うか、変更されました。もう一度入れてください。'); }
+  start(new GitHubStore({ ...CONFIG, path: PATH, token }));
+}
+function gate(msg) { $('app').hidden = true; const g = $('gate'); g.hidden = false; g.innerHTML = `<h2>作業員名簿</h2><p>${esc(msg)}</p>`; }
+function login(err = '') {
+  $('app').hidden = true; const g = $('gate'); g.hidden = false;
+  g.innerHTML = `<h2>合言葉を入れてください</h2><p style="color:var(--sub)">労務稼働予定（山積み）と同じ合言葉です。一度入れると、この端末では次から入れなくて大丈夫です。</p>
+    ${err ? `<p style="color:var(--ng)">${esc(err)}</p>` : ''}<input id="pass" type="password" autocomplete="current-password" placeholder="合言葉"><button class="btn pri" id="go" type="button" style="width:100%">開く</button><p id="lmsg" style="color:var(--sub)"></p>`;
+  const go = async () => {
+    const p = $('pass').value.trim(); if (!p) return; $('lmsg').textContent = '確認中…';
+    const token = await decryptSecret(CONFIG.encToken, p);
+    if (!token) { $('lmsg').textContent = '合言葉が違います'; return; }
+    localStorage.setItem(KEY.pass, p); start(new GitHubStore({ ...CONFIG, path: PATH, token }));
+  };
+  $('go').onclick = go; $('pass').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+async function start(store, demo = false) {
+  $('gate').hidden = true;
+  sync = new Sync(store, applyOps, { onChange: showStatus, persist: p => { if (!demo) try { localStorage.setItem(KEY.pending, JSON.stringify(p)); } catch { } } });
+  sync.demo = demo;
+  try { await sync.load(); } catch (e) {
+    if (e.auth) return gate('データの鍵が使えません（期限切れか無効）。管理者に連絡してください。');
+    return gate('読み込みできませんでした。電波の良い所でもう一度開いてください。（' + e.message + '）');
+  }
+  try { const p = JSON.parse(localStorage.getItem(KEY.pending) || '[]'); if (!demo && p.length) { sync.pending = p; scheduleSave(); } } catch { }
+  $('app').hidden = false;
+  try { $('grp').checked = localStorage.getItem(KEY.grp) !== '0'; } catch { }
+  load();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  setInterval(refresh, 60000);
+  window.addEventListener('beforeunload', e => { if (sync.pending.length) { e.preventDefault(); e.returnValue = ''; } });
+}
+async function refresh() { try { if (await sync.refresh()) load(); } catch { } }
+function showStatus() {
+  const el = $('sstat'); if (!sync) return; el.className = 'sstat';
+  if (sync.demo) el.textContent = '体験モード（保存されません）';
+  else if (sync.status === 'error') { el.className = 'sstat err'; el.textContent = '⚠ 保存できていません'; }
+  else if (sync.status === 'saving') el.textContent = '保存中…';
+  else if (sync.pending.length) el.textContent = `未保存 ${sync.pending.length}件`;
+  else el.textContent = '保存済み ✓';
+}
+function op(o) { sync.push(o); scheduleSave(); load(); }
+function scheduleSave() {
+  if (sync.demo) { sync.base = sync.doc; sync.pending = []; showStatus(); return; }
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => { try { const before = sync.merged || 0; await sync.save(localStorage.getItem(KEY.who) || ''); if ((sync.merged || 0) > before) load(); } catch (e) { if (e.auth) alert('保存できません：データの鍵が無効です。管理者に連絡してください。'); } }, 800);
+}
+// doc → 画面用の配列
+function load() {
+  const d = sync.doc;
+  P = Object.entries(d.workers || {}).map(([id, w]) => { const p = { id, ...w, q: Array.isArray(w.q) ? w.q : [] }; p.age = ageOf(p); p.exp = expOf(p); return p; });
+  QS = cleanQ(d.quals); fillQf();
+  DISP = {}; Object.entries(d.dispatch || {}).forEach(([k, v]) => { if (v && Array.isArray(v.sites)) DISP[k] = v; });
+  const ds = Object.keys(DISP).sort(), t = todayStr();
+  if (!DISP[dsel]) dsel = DISP[t] ? t : (ds.filter(x => x <= t).pop() || ds[0] || '');
+  FG.site[1] = siteList(); if (!FG.site[1].includes(cur.site)) cur.site = 'すべて';
+  $('who').textContent = d.updatedAt ? `最終更新 ${new Date(d.updatedAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${d.updatedBy ? '（' + d.updatedBy + '）' : ''}` : '';
+  $('status').textContent = P.length ? 'カードをタップすると詳細・出典・編集' : 'まだ作業員が登録されていません。';
+  stats(); drawChips(); render();
+}
+
+// ---------- 出典・現場・資格の表示 ----------
+function srcOf(p) {
+  const s = p.src || '', has = k => s.includes(k), gs = has('GS従業員一覧'), gf = has('GF'), led = has('資格台帳'), added = has('カードから追加');
+  const R = [['氏名・職種・所属', added ? 'カードで追加' : 'ポータル手配表マスタ（12/2）'],
+    ['生年月・カナ', gf ? 'グリーンファイル作業員名簿' : '未取得'],
+    ['年齢・経験年数', gs ? 'グリーンサイト従業員一覧（自社）' : gf ? 'グリーンファイル作業員名簿' : '未取得'],
+    ['保有資格', led ? '資格管理台帳 v4（12/1更新）' : '未取得'],
+    ['CCUS', led ? '資格管理台帳 v4' : gf ? 'グリーンファイル作業員名簿' : '未取得']];
+  const tags = [added ? 'カード追加' : 'ポータル', gs && 'GS', gf && 'GF', led && '台帳'].filter(Boolean);
+  return { R, tags, ed: p.updatedAt ? new Date(p.updatedAt) : null };
+}
+const srcHTML = p => { const o = srcOf(p); return `<div class="src">出典 ${o.tags.map(t => `<i>${t}</i>`).join('')}${o.ed ? `<i class="ed" title="カードで手修正">手修正 ${o.ed.getMonth() + 1}/${o.ed.getDate()}</i>` : ''}</div>`; };
+function siteOf(p) { const D = DISP[dsel]; if (!D) return null; for (const st of D.sites || []) if ((st.ids || []).includes(p.id)) return st; return false; }
+function siteHTML(p) {
+  if (!dsel || !DISP[dsel]) return ''; const st = siteOf(p), lab = dsel === todayStr() ? '今日' : dLab(dsel);
+  return st ? `<div class="site">${lab}の現場 <b>${esc(st.name)}</b>${st.leader === p.id ? ' <b style="color:var(--ng)">長</b>' : ''}<br><small>${esc(st.dept)}・${esc(st.sub)}</small></div>` : `<div class="site off">${lab}は手配なし</div>`;
+}
+function qualHTML(p) {
+  const G = forT(p.t), held = new Set(p.q), unk = !p.q.length; let n = 0, tot = 0;
+  const rows = G.map(([g, xs]) => `<div class="qrow"><span class="qg">${g}</span>` + xs.map(x => { tot++; const h = held.has(x.f), r = x.rq.includes(p.t); if (h) n++; return `<span class="q ${h ? 'on' : 'off'}${r && !h && !unk ? ' need' : ''}" title="${esc(x.f)}${h ? '：保有' : '：未保有'}${r ? '（必須）' : ''}">${h ? '✓ ' : ''}${esc(x.sh)}${r && !h && !unk ? ' 必須' : ''}</span>`; }).join('') + '</div>').join('');
+  const ex = p.q.filter(x => !G.some(g => g[1].some(y => y.f === x)));
+  const exr = ex.length ? `<div class="qrow"><span class="qg">その他</span>${ex.map(x => `<span class="q on ex">✓ ${esc(x)}</span>`).join('')}</div>` : '';
+  const miss = lacks(p).length, rq = reqOf(p.t).length && !unk ? (miss ? `<span class="unk ng">必須 ${miss}つ不足</span>` : '<span class="okr">必須 充足</span>') : '';
+  return `<div class="qh"><span>保有資格 ${unk ? '' : `<b>${n}</b> / ${tot}`}</span>${unk ? '<span class="unk">資格情報 未取得</span>' : rq}</div><div class="quals${unk ? ' unknown' : ''}">${rows}${exr}</div>`;
+}
+function fillQf() { const v = $('qf').value; $('qf').innerHTML = '<option value="">（資格で絞り込み）</option>' + GROUPS.map(g => `<optgroup label="${g}">` + QS.filter(x => x.g === g).map(x => `<option value="${esc(x.f)}">${esc(x.sh)}</option>`).join('') + '</optgroup>').join(''); $('qf').value = v; }
+
+// ---------- 絞り込み・並び替え ----------
+const FG = { kb: ['区分', ['すべて', '自社', '協力業者']], t: ['職種', ['すべて', '鳶', '土工', '管理']], st: ['状態', ['すべて', '必須資格不足', '資格未登録', '退職者']], o: ['所属', ['すべて']], site: ['現場', ['すべて']] };
+const cur = { kb: 'すべて', t: 'すべて', st: 'すべて', o: 'すべて', site: 'すべて' };
+const oi = o => { const i = ORG.indexOf(o); return i < 0 ? 99 : i; };
+const cmpO = (a, b) => oi(a) - oi(b) || String(a).localeCompare(String(b), 'ja');
+const cmpK = (a, b) => String(a.k || a.n || '').localeCompare(String(b.k || b.n || ''), 'ja');
+const nv = v => (v == null ? -1 : v);
+const SORT = {
+  kana: cmpK, age_d: (a, b) => nv(b.age) - nv(a.age) || cmpK(a, b), age_a: (a, b) => (a.age ?? 999) - (b.age ?? 999) || cmpK(a, b),
+  exp_d: (a, b) => nv(b.exp) - nv(a.exp) || cmpK(a, b), exp_a: (a, b) => (a.exp ?? 999) - (b.exp ?? 999) || cmpK(a, b),
+  role: (a, b) => (RO[a.r] ?? 9) - (RO[b.r] ?? 9) || nv(b.exp) - nv(a.exp), qual: (a, b) => b.q.length - a.q.length || cmpK(a, b),
+  qual_a: (a, b) => (a.q.length || 999) - (b.q.length || 999) || cmpK(a, b), trade: (a, b) => String(a.t).localeCompare(String(b.t), 'ja') || (RO[a.r] ?? 9) - (RO[b.r] ?? 9),
+  org: (a, b) => cmpO(a.o, b.o) || (RO[a.r] ?? 9) - (RO[b.r] ?? 9),
+};
+function siteList() { const D = DISP[dsel]; if (!D) return ['すべて']; return ['すべて', ...new Set((D.sites || []).map(s => s.name)), '手配なし']; }
+function siteCount(n) { const D = DISP[dsel]; if (!D || n === 'すべて') return ''; if (n === '手配なし') { const on = new Set((D.sites || []).flatMap(s => s.ids || [])); return P.filter(p => p.ret !== '退職' && !on.has(p.id)).length; } return (D.sites || []).filter(s => s.name === n).reduce((a, s) => a + (s.ids || []).length, 0); }
+function dateSel() { const ds = Object.keys(DISP).sort().reverse(); if (!ds.length) return '<small style="color:var(--sub)">手配データなし</small>'; return `<select id="dsel" aria-label="手配日">${ds.map(d => `<option value="${d}" ${d === dsel ? 'selected' : ''}>${d === todayStr() ? '今日 ' : ''}${dLab(d)}</option>`).join('')}</select>`; }
+function drawChips() { $('chips').innerHTML = Object.entries(FG).map(([k, [l, vs]]) => `<div class="fg"><span>${l}</span>` + (k === 'site' ? dateSel() : '') + vs.map(v => `<button class="chip" type="button" aria-pressed="${v === cur[k]}" data-k="${k}" data-v="${esc(v)}">${esc(v)}${k === 'site' && v !== 'すべて' ? ` <small>${siteCount(v)}</small>` : ''}</button>`).join('') + '</div>').join(''); }
+const siteOk = p => { if (cur.site === 'すべて' || !DISP[dsel]) return true; const st = siteOf(p); return cur.site === '手配なし' ? !st : (st && st.name === cur.site); };
+const stOk = p => (cur.st === '退職者' ? p.ret === '退職' : p.ret !== '退職' && (cur.st === 'すべて' || (cur.st === '資格未登録' && !p.q.length) || (cur.st === '必須資格不足' && lacks(p).length > 0)));
+
+function stats() {
+  const A0 = P.filter(p => p.ret !== '退職'), n = A0.length;
+  const A = A0.filter(p => p.age != null), avg = A.length ? Math.round(A.reduce((a, p) => a + p.age, 0) / A.length) : '–', over60 = A.filter(p => p.age >= 60).length, lack = A0.filter(p => lacks(p).length).length;
+  $('stats').innerHTML = [[n, '在籍（人）'], [avg, '平均年齢'], [over60, '60歳以上'], [lack, '必須資格 不足', 'alert']].map(([v, l, c]) => `<div class="stat ${c || ''}"><b>${v}</b><span>${l}</span></div>`).join('');
+  const cnt = {}; A0.forEach(p => { cnt[p.t] = (cnt[p.t] || 0) + 1; }); const ks = Object.keys(cnt);
+  $('bar').innerHTML = n ? ks.map(k => `<i style="width:${cnt[k] / n * 100}%;background:var(${TR[k] || '--kan'})"></i>`).join('') : '';
+  $('legend').innerHTML = ks.map(k => `<span><em style="background:var(${TR[k] || '--kan'})"></em>${esc(k)} ${cnt[k]}人</span>`).join('');
+  const os = ['すべて', ...[...new Set(P.map(p => p.o).filter(Boolean))].sort(cmpO)]; FG.o[1] = os; if (!os.includes(cur.o)) cur.o = 'すべて';
+  $('orgs').innerHTML = os.slice(1).map(o => `<option value="${esc(o)}">`).join('');
+}
+function render() {
+  const q = $('q').value.trim(), grp = $('grp').checked, qf = $('qf').value, qm = $('qm').value;
+  const L = P.filter(p => (cur.kb === 'すべて' || p.kb === cur.kb) && (cur.t === 'すべて' || p.t === cur.t) && (cur.o === 'すべて' || p.o === cur.o) && siteOk(p) && stOk(p)
+    && (!q || (p.n + (p.k || '') + (p.o || '') + p.q.join(' ')).includes(q))
+    && (!qf || (qm === 'has' ? p.q.includes(qf) : (p.q.length > 0 && !p.q.includes(qf)))))
+    .sort((a, b) => (grp ? cmpO(a.o, b.o) : 0) || (SORT[$('sort').value] || cmpK)(a, b));
+  const g = $('grid');
+  const ret = cur.st === '退職者';
+  $('cnt').innerHTML = `該当 ${L.length}名<small>／ ${ret ? '退職者' : '在籍'} ${P.filter(p => (p.ret === '退職') === ret).length}名</small>`;
+  if (!P.length) { g.innerHTML = ''; return; }
+  if (!L.length) { g.innerHTML = '<p class="empty">該当する作業員がいません。</p>'; return; }
+  const GC = {}; if (grp) L.forEach(p => { GC[p.o] = (GC[p.o] || 0) + 1; }); let lastO = null;
+  g.innerHTML = L.map(p => {
+    const hd = grp && p.o !== lastO ? `<h3 class="ogh">${esc(p.o || '所属なし')}<small>${p.o === '金子建設工業' ? '直轄' : '協力'}・${GC[p.o]}名</small></h3>` : ''; lastO = p.o;
+    return hd + `<button type="button" class="card" data-id="${esc(p.id)}" style="--c:var(${TR[p.t] || '--kan'})">
+  <div class="top"><div class="face">${esc((p.n || '?')[0])}</div><div>
+   <div class="nm">${esc(p.n)}</div><div class="kana">${esc(p.k || ' ')}</div>
+   <div class="tags">${p.ret === '退職' ? `<span class="tag" style="background:var(--ng)">退職 ${esc(sl(p.retAt || ''))}</span>` : ''}<span class="tag">${esc(p.t)}</span>${p.r ? `<span class="tag role">${esc(p.r)}</span>` : ''}${p.lv ? `<span class="tag lv">CCUS ${esc(String(p.lv).replace(/\s*\(.*\)/, ''))}</span>` : ''}<span class="tag org">${esc(p.o)}</span></div></div></div>
+  <dl><div><dt>年齢</dt><dd>${p.age ?? '–'}<small>歳</small></dd></div><div><dt>経験</dt><dd>${p.exp ?? '–'}<small>年</small></dd></div><div><dt>資格</dt><dd>${p.q.length || '–'}<small>${p.q.length ? '件' : ''}</small></dd></div></dl>
+  ${siteHTML(p)}
+  ${qualHTML(p)}
+  ${srcHTML(p)}
+ </button>`;
+  }).join('');
+}
+
+// ---------- 作業員の編集 ----------
+const F = ['n', 'k', 'kb', 'o', 't', 'r', 'by', 's', 'lv', 'c'];
+function drawCk(q) {
+  const t = $('f_t').value, G = forT(t), inM = new Set(G.flatMap(g => g[1].map(x => x.f)));
+  $('f_ck').innerHTML = G.map(([g, xs]) => `<div class="ckg">${g}</div><div class="ck">` + xs.map(x => `<label><input type="checkbox" value="${esc(x.f)}" ${q.includes(x.f) ? 'checked' : ''}>${esc(x.sh)}${x.rq.includes(t) ? ' <small style="color:var(--ng)">必須</small>' : ''}</label>`).join('') + '</div>').join('');
+  $('f_q').value = q.filter(x => !inM.has(x)).join('\n');
+}
+const curQ = () => [...$('f_ck').querySelectorAll('input:checked')].map(i => i.value).concat($('f_q').value.split(/\n|、|,/).map(s => s.trim()).filter(Boolean));
+function openForm(p) {
+  editing = p || null; delArmed = false; $('del').textContent = '誤登録を削除'; $('del').hidden = !p;
+  $('ret').hidden = !p; $('ret').textContent = p && p.ret === '退職' ? '在籍に戻す' : '退職にする';
+  $('ftitle').textContent = p ? '作業員を編集' : '作業員を追加';
+  F.forEach(k => { $('f_' + k).value = p ? (p[k] ?? '') : ({ kb: '協力業者', t: '鳶' }[k] || ''); });
+  drawCk(p ? p.q : []);
+  if (p) {
+    const o = srcOf(p), st = siteOf(p);
+    $('fsrc').innerHTML = '<dt style="grid-column:1/-1;font-weight:700;color:var(--ink)">情報の出典</dt>' + o.R.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')
+      + (o.ed ? `<dt>手修正</dt><dd>${o.ed.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}（カードで編集。上の出典より優先）</dd>` : '')
+      + (st ? `<dt>現場</dt><dd>${esc(st.name)}（ポータル手配表 ${dLab(dsel)}）</dd>` : '');
+  } else $('fsrc').innerHTML = '';
+  $('fmsg').textContent = ''; $('sheet').hidden = false; $('f_n').focus();
+}
+const closeForm = () => { $('sheet').hidden = true; editing = null; };
+
+// ---------- 資格の設定 ----------
+let SD = null;
+function drawSet() {
+  $('stb').innerHTML = GROUPS.map(g => `<tr class="gh"><td colspan="5">${g}</td></tr>` + SD.map((x, i) => (x.g !== g ? '' : `<tr data-i="${i}"><td><input type="text" data-k="sh" value="${esc(x.sh)}"><div class="fn">${esc(x.f)}</div></td><td><select data-k="sc">${SCOPES.map(o => `<option ${o === x.sc ? 'selected' : ''}>${o}</option>`).join('')}</select></td><td class="c"><input type="checkbox" data-r="鳶" ${x.rq.includes('鳶') ? 'checked' : ''} aria-label="鳶 必須"></td><td class="c"><input type="checkbox" data-r="土工" ${x.rq.includes('土工') ? 'checked' : ''} aria-label="土工 必須"></td><td>${x.custom ? `<button class="btn" type="button" data-del="${i}" style="min-height:32px;padding:4px 10px">削除</button>` : ''}</td></tr>`)).join('')).join('');
+}
+function readSet() { $('stb').querySelectorAll('tr[data-i]').forEach(tr => { const x = SD[+tr.dataset.i]; x.sh = tr.querySelector('[data-k=sh]').value.trim() || x.f; x.sc = tr.querySelector('[data-k=sc]').value; x.rq = [...tr.querySelectorAll('[data-r]:checked')].map(c => c.dataset.r); }); }
+const closeSet = () => { $('ssheet').hidden = true; };
+
+// ---------- イベント ----------
+function wire() {
+  $('chips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; cur[b.dataset.k] = b.dataset.v; drawChips(); render(); });
+  $('chips').addEventListener('change', e => { if (e.target.id === 'dsel') { dsel = e.target.value; FG.site[1] = siteList(); if (!FG.site[1].includes(cur.site)) cur.site = 'すべて'; drawChips(); render(); } });
+  $('q').addEventListener('input', render); $('sort').addEventListener('change', render); $('qf').addEventListener('change', render); $('qm').addEventListener('change', render);
+  $('grp').addEventListener('change', () => { try { localStorage.setItem(KEY.grp, $('grp').checked ? '1' : '0'); } catch { } render(); });
+  $('grid').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) openForm(P.find(p => p.id === c.dataset.id)); });
+  $('f_t').addEventListener('change', () => drawCk(curQ()));
+  $('cancel').onclick = closeForm;
+  $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeForm(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('sheet').hidden) closeForm(); if (!$('ssheet').hidden) closeSet(); } });
+  $('add').hidden = !canWrite; $('add').onclick = () => openForm(null);
+  $('form').addEventListener('submit', e => {
+    e.preventDefault();
+    const d = {}; F.forEach(k => { d[k] = $('f_' + k).value.trim(); }); d.q = [...new Set(curQ())];
+    if (!d.n) { $('fmsg').textContent = '氏名を入れてください。'; return; }
+    if (editing) op({ t: 'w', id: editing.id, d });
+    else op({ t: 'w', id: 'n' + Date.now().toString(36), d: { ...d, src: 'カードから追加', ret: '在籍' } });
+    closeForm(); $('status').textContent = '保存しました。';
+  });
+  $('ret').onclick = () => {
+    if (!editing) return; const back = editing.ret === '退職';
+    op({ t: 'w', id: editing.id, d: back ? { ret: '在籍', retAt: '' } : { ret: '退職', retAt: todayStr() } });
+    closeForm(); $('status').textContent = back ? '在籍に戻しました。' : '退職にしました。「状態：退職者」でいつでも見られます。';
+  };
+  $('del').onclick = () => {
+    if (!editing) return;
+    if (!delArmed) { delArmed = true; $('del').textContent = '本当に削除する'; $('fmsg').textContent = '誤って登録した人だけ削除してください。退職者は「退職にする」を使うと記録が残ります。もう一度押すと削除します。'; return; }
+    op({ t: 'wdel', id: editing.id }); closeForm(); $('status').textContent = '削除しました。';
+  };
+  $('sa_g').innerHTML = GROUPS.map(g => `<option>${g}</option>`).join('');
+  $('qset').onclick = () => { SD = QS.map(x => ({ ...x, rq: [...x.rq] })); drawSet(); $('smsg').textContent = ''; $('ssheet').hidden = false; };
+  $('scancel').onclick = closeSet; $('ssheet').addEventListener('click', e => { if (e.target === $('ssheet')) closeSet(); });
+  $('stb').addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (!b) return; readSet(); SD.splice(+b.dataset.del, 1); drawSet(); });
+  $('sa_btn').onclick = () => {
+    const f = $('sa_f').value.trim(); if (!f) return; readSet();
+    if (SD.some(x => x.f === f)) { $('smsg').textContent = '同じ正式名の資格がもうあります。'; return; }
+    SD.push({ f, sh: $('sa_sh').value.trim() || f, g: $('sa_g').value, sc: '共通', rq: [], custom: true });
+    $('sa_f').value = ''; $('sa_sh').value = ''; $('smsg').textContent = '追加しました。保存で確定。'; drawSet();
+  };
+  $('sreset').onclick = () => { SD = DEFQ.map(x => ({ ...x, rq: [...x.rq] })); drawSet(); $('smsg').textContent = '初期設定を表示中。保存で確定。'; };
+  $('sform').addEventListener('submit', e => { e.preventDefault(); readSet(); op({ t: 'quals', items: SD }); closeSet(); $('status').textContent = '資格の設定を保存しました。'; });
+}
+
+wire();
+boot();
