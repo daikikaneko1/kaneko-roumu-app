@@ -150,7 +150,7 @@ function siteHTML(p) {
 }
 function qualHTML(p) {
   const G = forT(p.t), held = new Set(p.q), unk = !p.q.length; let n = 0, tot = 0;
-  const rows = G.map(([g, xs]) => `<div class="qrow"><span class="qg">${g}</span>` + xs.map(x => { tot++; const cv = held.has(x.f) ? '' : coverBy(p, x.f), h = held.has(x.f) || !!cv, r = x.rq.includes(p.t); if (h) n++; return `<span class="q ${h ? 'on' : 'off'}${cv ? ' cov' : ''}${r && !h && !unk ? ' need' : ''}" title="${esc(x.f)}${cv ? '：' + esc(cv) + 'で充足（特別教育免除）' : h ? '：保有' : '：未保有'}${r ? '（必須）' : ''}">${h ? '✓ ' : ''}${esc(x.sh)}${cv ? '<small>（主任者で充足）</small>' : ''}${r && !h && !unk ? ' 必須' : ''}</span>`; }).join('') + '</div>').join('');
+  const rows = G.map(([g, xs]) => `<div class="qrow"><span class="qg">${g}</span>` + xs.map(x => { tot++; const cv = held.has(x.f) ? '' : coverBy(p, x.f), h = held.has(x.f) || !!cv, r = x.rq.includes(p.t); if (h) n++; return `<span class="q ${h ? 'on' : 'off'}${cv ? ' cov' : ''}${r && !h && !unk ? ' need' : ''}" title="${esc(x.f)}${cv ? '：' + esc(cv) + '保有のため特別教育省略' : h ? '：保有' : '：未保有'}${r ? '（必須）' : ''}">${h ? '✓ ' : ''}${esc(x.sh)}${cv ? '<small>（主任者により省略）</small>' : ''}${r && !h && !unk ? ' 必須' : ''}</span>`; }).join('') + '</div>').join('');
   const ex = p.q.filter(x => !G.some(g => g[1].some(y => y.f === x)));
   const exr = ex.length ? `<div class="qrow"><span class="qg">その他</span>${ex.map(x => `<span class="q on ex">✓ ${esc(x)}</span>`).join('')}</div>` : '';
   const miss = lacks(p).length, rq = reqOf(p.t).length && !unk ? (miss ? `<span class="unk ng">必須 ${miss}つ不足</span>` : '<span class="okr">必須 充足</span>') : '';
