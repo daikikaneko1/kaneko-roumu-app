@@ -3,6 +3,7 @@
 import { decryptSecret } from './crypto.js';
 import { GitHubStore, MemoryStore, Sync } from './store.js';
 import CONFIG from './config.js';
+import QINFO from './qualinfo.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -150,9 +151,9 @@ function siteHTML(p) {
 }
 function qualHTML(p) {
   const G = forT(p.t), held = new Set(p.q), unk = !p.q.length; let n = 0, tot = 0;
-  const rows = G.map(([g, xs]) => `<div class="qrow"><span class="qg">${g}</span>` + xs.map(x => { tot++; const cv = held.has(x.f) ? '' : coverBy(p, x.f), h = held.has(x.f) || !!cv, r = x.rq.includes(p.t); if (h) n++; return `<span class="q ${h ? 'on' : 'off'}${cv ? ' cov' : ''}${r && !h && !unk ? ' need' : ''}" title="${esc(x.f)}${cv ? '：' + esc(cv) + '保有のため特別教育省略' : h ? '：保有' : '：未保有'}${r ? '（必須）' : ''}">${h ? '✓ ' : ''}${esc(x.sh)}${cv ? '<small>（主任者により省略）</small>' : ''}${r && !h && !unk ? ' 必須' : ''}</span>`; }).join('') + '</div>').join('');
+  const rows = G.map(([g, xs]) => `<div class="qrow"><span class="qg">${g}</span>` + xs.map(x => { tot++; const cv = held.has(x.f) ? '' : coverBy(p, x.f), h = held.has(x.f) || !!cv, r = x.rq.includes(p.t); if (h) n++; return `<span data-f="${esc(x.f)}" data-h="${h ? (cv ? esc(cv) : '1') : ''}" class="q ${h ? 'on' : 'off'}${cv ? ' cov' : ''}${r && !h && !unk ? ' need' : ''}" title="${esc(x.f)}${cv ? '：' + esc(cv) + '保有のため特別教育省略' : h ? '：保有' : '：未保有'}${r ? '（必須）' : ''}">${h ? '✓ ' : ''}${esc(x.sh)}${cv ? '<small>（主任者により省略）</small>' : ''}${r && !h && !unk ? ' 必須' : ''}</span>`; }).join('') + '</div>').join('');
   const ex = p.q.filter(x => !G.some(g => g[1].some(y => y.f === x)));
-  const exr = ex.length ? `<div class="qrow"><span class="qg">その他</span>${ex.map(x => `<span class="q on ex">✓ ${esc(x)}</span>`).join('')}</div>` : '';
+  const exr = ex.length ? `<div class="qrow"><span class="qg">その他</span>${ex.map(x => `<span data-f="${esc(x)}" data-h="1" class="q on ex">✓ ${esc(x)}</span>`).join('')}</div>` : '';
   const miss = lacks(p).length, rq = reqOf(p.t).length && !unk ? (miss ? `<span class="unk ng">必須 ${miss}つ不足</span>` : '<span class="okr">必須 充足</span>') : '';
   return `<div class="qh"><span>保有資格 ${unk ? '' : `<b>${n}</b> / ${tot}`}</span>${unk ? '<span class="unk">資格情報 未取得</span>' : rq}</div><div class="quals${unk ? ' unknown' : ''}">${rows}${exr}</div>`;
 }
@@ -212,6 +213,13 @@ function miniHTML(p) {
  </button>`;
 }
 function openDetail(p) { detail = p; $('dcard').innerHTML = cardHTML(p, 'div'); $('dsheet').hidden = false; document.querySelector('.dpanel').scrollTop = 0; $('dedit').focus({ preventScroll: true }); }
+function qTap(e) {
+  const c = e.target.closest('.q[data-f]'); if (!c) return false; e.stopPropagation();
+  const f = c.dataset.f, h = c.dataset.h, m = QS.find(x => x.f === f), i = QINFO[f];
+  const st = !h ? '<span class="qi-st off">未保有</span>' : h === '1' ? '<span class="qi-st on">保有</span>' : `<span class="qi-st on">${esc(h)}により省略</span>`;
+  $('qbody').innerHTML = `<h3>${esc(f)}</h3><div class="qi-k">${i ? esc(i.k) : ''} ${st}</div>` + (i ? `<dl class="qi"><dt>できること</dt><dd>${esc(i.can)}</dd><dt>責任・注意</dt><dd>${esc(i.duty)}</dd><dt>根拠</dt><dd>${esc(i.law)}</dd></dl>` : '<p class="qi-none">この資格の説明はまだ登録されていません。</p>') + '<p class="qi-note">概要です。正確な範囲は法令・講習機関で確認してください。</p>';
+  $('qsheet').hidden = false; return true;
+}
 const closeDetail = () => { $('dsheet').hidden = true; detail = null; };
 function setView(v) { view = v === 'full' ? 'full' : 'mini'; document.querySelectorAll('.vsw .chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view)); $('grid').classList.toggle('mini', view === 'mini'); try { localStorage.setItem(KEY.view, view); } catch { } }
 function fsum() { const on = Object.entries(cur).filter(([k, v]) => k !== 'kb' && v !== 'すべて').map(([, v]) => v); if ($('qf').value) on.push(($('qm').value === 'has' ? '' : '無:') + (QS.find(x => x.f === $('qf').value) || {}).sh); $('fsum').textContent = on.length ? '（' + on.join('・') + '）' : ''; }
@@ -274,8 +282,9 @@ function wire() {
   $('chips').addEventListener('change', e => { if (e.target.id === 'dsel') { dsel = e.target.value; FG.site[1] = siteList(); if (!FG.site[1].includes(cur.site)) cur.site = 'すべて'; drawChips(); render(); } });
   $('q').addEventListener('input', render); $('sort').addEventListener('change', render); $('qf').addEventListener('change', render); $('qm').addEventListener('change', render);
   $('grp').addEventListener('change', () => { try { localStorage.setItem(KEY.grp, $('grp').checked ? '1' : '0'); } catch { } render(); });
-  $('grid').addEventListener('click', e => { const m = e.target.closest('.mc'); if (m) return openDetail(P.find(p => p.id === m.dataset.id)); const c = e.target.closest('.card'); if (c) openForm(P.find(p => p.id === c.dataset.id)); });
+  $('grid').addEventListener('click', e => { if (qTap(e)) return; const m = e.target.closest('.mc'); if (m) return openDetail(P.find(p => p.id === m.dataset.id)); const c = e.target.closest('.card'); if (c) openForm(P.find(p => p.id === c.dataset.id)); });
   document.querySelector('.vsw').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) { setView(b.dataset.view); render(); } });
+  $('dcard').addEventListener('click', qTap); $('qclose').onclick = () => { $('qsheet').hidden = true; }; $('qsheet').addEventListener('click', e => { if (e.target === $('qsheet')) $('qsheet').hidden = true; });
   $('dclose').onclick = closeDetail; $('dsheet').addEventListener('click', e => { if (e.target === $('dsheet')) closeDetail(); });
   $('dedit').onclick = () => { const p = detail; closeDetail(); if (p) openForm(p); };
   let v0 = 'mini'; try { v0 = localStorage.getItem(KEY.view) || 'mini'; } catch { } setView(v0);
@@ -283,7 +292,7 @@ function wire() {
   $('f_t').addEventListener('change', () => drawCk(curQ()));
   $('cancel').onclick = closeForm;
   $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeForm(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('sheet').hidden) closeForm(); else if (!$('dsheet').hidden) closeDetail(); if (!$('ssheet').hidden) closeSet(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('qsheet').hidden) $('qsheet').hidden = true; else if (!$('sheet').hidden) closeForm(); else if (!$('dsheet').hidden) closeDetail(); if (!$('ssheet').hidden) closeSet(); } });
   $('add').hidden = !canWrite; $('add').onclick = () => openForm(null);
   $('form').addEventListener('submit', e => {
     e.preventDefault();
