@@ -155,7 +155,7 @@ function qualHTML(p) {
 function fillQf() { const v = $('qf').value; $('qf').innerHTML = '<option value="">（資格で絞り込み）</option>' + GROUPS.map(g => `<optgroup label="${g}">` + QS.filter(x => x.g === g).map(x => `<option value="${esc(x.f)}">${esc(x.sh)}</option>`).join('') + '</optgroup>').join(''); $('qf').value = v; }
 
 // ---------- 絞り込み・並び替え ----------
-const FG = { kb: ['区分', ['すべて', '自社', '協力業者']], t: ['職種', ['すべて', '鳶', '土工', '管理']], st: ['状態', ['すべて', '必須資格不足', '資格未登録', '退職者']], o: ['所属', ['すべて']], site: ['現場', ['すべて']] };
+const FG = { kb: ['区分', ['すべて', '本日の手配者']], t: ['職種', ['すべて', '鳶', '土工', '管理']], st: ['状態', ['すべて', '必須資格不足', '資格未登録', '退職者']], o: ['所属', ['すべて']], site: ['現場', ['すべて']] };
 const cur = { kb: 'すべて', t: 'すべて', st: 'すべて', o: 'すべて', site: 'すべて' };
 const oi = o => { const i = ORG.indexOf(o); return i < 0 ? 99 : i; };
 const cmpO = (a, b) => oi(a) - oi(b) || String(a).localeCompare(String(b), 'ja');
@@ -171,7 +171,9 @@ const SORT = {
 function siteList() { const D = DISP[dsel]; if (!D) return ['すべて']; return ['すべて', ...new Set((D.sites || []).map(s => s.name)), '手配なし']; }
 function siteCount(n) { const D = DISP[dsel]; if (!D || n === 'すべて') return ''; if (n === '手配なし') { const on = new Set((D.sites || []).flatMap(s => s.ids || [])); return P.filter(p => p.ret !== '退職' && !on.has(p.id)).length; } return (D.sites || []).filter(s => s.name === n).reduce((a, s) => a + (s.ids || []).length, 0); }
 function dateSel() { const ds = Object.keys(DISP).sort().reverse(); if (!ds.length) return '<small style="color:var(--sub)">手配データなし</small>'; return `<select id="dsel" aria-label="手配日">${ds.map(d => `<option value="${d}" ${d === dsel ? 'selected' : ''}>${d === todayStr() ? '今日 ' : ''}${dLab(d)}</option>`).join('')}</select>`; }
-function drawChips() { $('chips').innerHTML = Object.entries(FG).map(([k, [l, vs]]) => `<div class="fg"><span>${l}</span>` + (k === 'site' ? dateSel() : '') + vs.map(v => `<button class="chip" type="button" aria-pressed="${v === cur[k]}" data-k="${k}" data-v="${esc(v)}">${esc(v)}${k === 'site' && v !== 'すべて' ? ` <small>${siteCount(v)}</small>` : ''}</button>`).join('') + '</div>').join(''); }
+const todayIds = () => new Set(((DISP[todayStr()] || {}).sites || []).flatMap(s => s.ids || []));
+const chipsOf = ents => ents.map(([k, [l, vs]]) => `<div class="fg"><span>${l}</span>` + (k === 'site' ? dateSel() : '') + vs.map(v => `<button class="chip" type="button" aria-pressed="${v === cur[k]}" data-k="${k}" data-v="${esc(v)}">${esc(v)}${k === 'site' && v !== 'すべて' ? ` <small>${siteCount(v)}</small>` : k === 'kb' && v !== 'すべて' ? ` <small>${DISP[todayStr()] ? todayIds().size : '手配データなし'}</small>` : ''}</button>`).join('') + '</div>').join('');
+function drawChips() { const e = Object.entries(FG); $('quick').innerHTML = chipsOf(e.filter(([k]) => k === 'kb')); $('chips').innerHTML = chipsOf(e.filter(([k]) => k !== 'kb')); }
 const siteOk = p => { if (cur.site === 'すべて' || !DISP[dsel]) return true; const st = siteOf(p); return cur.site === '手配なし' ? !st : (st && st.name === cur.site); };
 const stOk = p => (cur.st === '退職者' ? p.ret === '退職' : p.ret !== '退職' && (cur.st === 'すべて' || (cur.st === '資格未登録' && !p.q.length) || (cur.st === '必須資格不足' && lacks(p).length > 0)));
 
@@ -208,11 +210,11 @@ function miniHTML(p) {
 function openDetail(p) { detail = p; $('dcard').innerHTML = cardHTML(p, 'div'); $('dsheet').hidden = false; document.querySelector('.dpanel').scrollTop = 0; $('dedit').focus({ preventScroll: true }); }
 const closeDetail = () => { $('dsheet').hidden = true; detail = null; };
 function setView(v) { view = v === 'full' ? 'full' : 'mini'; document.querySelectorAll('.vsw .chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view)); $('grid').classList.toggle('mini', view === 'mini'); try { localStorage.setItem(KEY.view, view); } catch { } }
-function fsum() { const on = Object.entries(cur).filter(([, v]) => v !== 'すべて').map(([, v]) => v); if ($('qf').value) on.push(($('qm').value === 'has' ? '' : '無:') + (QS.find(x => x.f === $('qf').value) || {}).sh); $('fsum').textContent = on.length ? '（' + on.join('・') + '）' : ''; }
+function fsum() { const on = Object.entries(cur).filter(([k, v]) => k !== 'kb' && v !== 'すべて').map(([, v]) => v); if ($('qf').value) on.push(($('qm').value === 'has' ? '' : '無:') + (QS.find(x => x.f === $('qf').value) || {}).sh); $('fsum').textContent = on.length ? '（' + on.join('・') + '）' : ''; }
 
 function render() {
   const q = $('q').value.trim(), grp = $('grp').checked, qf = $('qf').value, qm = $('qm').value;
-  const L = P.filter(p => (cur.kb === 'すべて' || p.kb === cur.kb) && (cur.t === 'すべて' || p.t === cur.t) && (cur.o === 'すべて' || p.o === cur.o) && siteOk(p) && stOk(p)
+  const L = P.filter(p => (cur.kb === 'すべて' || todayIds().has(p.id)) && (cur.t === 'すべて' || p.t === cur.t) && (cur.o === 'すべて' || p.o === cur.o) && siteOk(p) && stOk(p)
     && (!q || (p.n + (p.k || '') + (p.o || '') + p.q.join(' ')).includes(q))
     && (!qf || (qm === 'has' ? p.q.includes(qf) : (p.q.length > 0 && !p.q.includes(qf)))))
     .sort((a, b) => (grp ? cmpO(a.o, b.o) : 0) || (SORT[$('sort').value] || cmpK)(a, b));
@@ -263,6 +265,7 @@ const closeSet = () => { $('ssheet').hidden = true; };
 
 // ---------- イベント ----------
 function wire() {
+  $('quick').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; cur[b.dataset.k] = b.dataset.v; drawChips(); render(); });
   $('chips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; cur[b.dataset.k] = b.dataset.v; drawChips(); render(); });
   $('chips').addEventListener('change', e => { if (e.target.id === 'dsel') { dsel = e.target.value; FG.site[1] = siteList(); if (!FG.site[1].includes(cur.site)) cur.site = 'すべて'; drawChips(); render(); } });
   $('q').addEventListener('input', render); $('sort').addEventListener('change', render); $('qf').addEventListener('change', render); $('qm').addEventListener('change', render);
