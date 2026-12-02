@@ -69,6 +69,7 @@ dd.sm{font-size:14px;padding-top:5px}
 .qg{font-size:11px;color:var(--sub);width:100%;margin-top:2px}
 .q.on{background:var(--c);color:var(--bg);border-color:var(--c);font-weight:700}
 .q.off{background:none;color:var(--sub);border:1px dashed var(--line);opacity:.85}
+.q[data-f]{cursor:pointer}.qpanel{max-width:520px}.qpanel h3{margin:0 0 4px;font-size:1.05rem}.qi-k{font-size:.8rem;color:var(--sub);margin-bottom:10px}.qi-st{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;font-weight:700;font-size:.75rem}.qi-st.on{background:var(--ok);color:var(--bg)}.qi-st.off{border:1px dashed var(--line)}.qi{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 12px;font-size:.9rem;line-height:1.55}.qi dt{font-weight:700;color:var(--sub);white-space:nowrap}.qi dd{margin:0;font-weight:500;font-size:14px;line-height:1.6;white-space:normal;min-width:0}.qi-note,.qi-none{font-size:.75rem;color:var(--sub);margin:12px 0 0}
 .q.cov{opacity:.9;border-style:dashed}.q.cov small{font-weight:400;font-size:.85em}
 .q.ex{background:color-mix(in srgb,var(--c) 14%,var(--card));color:var(--ink)}
 .quals.unknown .q.off{opacity:.5}
@@ -185,6 +186,7 @@ dd.sm{font-size:14px;padding-top:5px}
   <p class="note">出典の略称：ポータル＝ポータル手配表マスタ（2026/12/2 取得）、GS＝グリーンサイト従業員一覧（自社）、GF＝グリーンファイル作業員名簿（協力業者）、台帳＝資格管理台帳 v4（2026/12/1 更新）、手修正＝このカードで直接編集。現場はポータルの手配表（確定済み）。<br>個人情報を含むため、このページのURLと合言葉は社外に出さないこと。生年月日（日）・住所・電話・健診は載せていない。</p>
 </div></main>
 
+<div class="sheet" id="qsheet" hidden style="z-index:20"><div class="panel qpanel" role="dialog" aria-label="資格の説明"><div id="qbody"></div><div class="acts"><div></div><div><button class="btn" type="button" id="qclose">閉じる</button></div></div></div></div>
 <div class="sheet" id="dsheet" hidden><div class="panel dpanel" role="dialog" aria-label="作業員の詳細"><div id="dcard"></div><div class="acts"><div></div><div><button class="btn" type="button" id="dclose">閉じる</button><button class="btn pri" type="button" id="dedit">編集する</button></div></div></div></div>
 <div class="sheet" id="sheet" hidden>
   <form class="panel" id="form" autocomplete="off">
