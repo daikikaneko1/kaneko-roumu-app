@@ -121,6 +121,24 @@ dd.sm{font-size:14px;padding-top:5px}
 .msg{font-size:13px;margin-top:10px;min-height:1.4em}
 @media(max-width:760px){.head{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.sortl{margin-left:0;width:100%}.sortl select{flex:1}.form{grid-template-columns:minmax(0,1fr)}}
+.flt{width:100%}.flt>summary{cursor:pointer;font-size:15px;font-weight:700;padding:8px 0;list-style:none}.flt>summary::-webkit-details-marker{display:none}
+.flt>summary::before{content:'▸ ';}.flt[open]>summary::before{content:'▾ '}
+.flt>summary span{font-weight:500;font-size:13px;color:var(--sub)}
+.fbody{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:6px}
+.vsw{display:flex;gap:6px}.vsw .chip{min-height:34px;padding:4px 12px}
+.grid.mini{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:7px}
+.mc{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--c);border-radius:8px;padding:7px 8px 8px;text-align:left;font:inherit;color:inherit;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-height:104px}
+.mc:hover{border-color:var(--sub)}.mc:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.mtop{display:flex;align-items:center;gap:4px;font-size:11px}
+.mt{flex:none;white-space:nowrap;background:var(--c);color:var(--bg);font-weight:700;border-radius:3px;padding:0 5px}
+.mrole{min-width:0;background:var(--yel);color:#17181a;font-weight:700;border-radius:3px;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mwarn{margin-left:auto;color:var(--ng);font-weight:900}
+.mn{font-size:15px;font-weight:900;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+.msite{font-size:11px;line-height:1.3;color:var(--ink);background:color-mix(in srgb,var(--yel) 25%,transparent);border-radius:3px;padding:1px 4px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.mc.ret{opacity:.6}
+.dpanel .card{cursor:default;width:100%}
+@media(max-width:600px){h1{font-size:26px;margin-bottom:4px}.lead{display:none}.qkey{display:none}.band{padding-block:12px}.stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.stat b{font-size:20px}.stat span{font-size:11px}.head{gap:10px}.ogh{font-size:16px;margin-top:8px}.hit{font-size:18px}}
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px max(5vw,16px);font-size:14px;border-bottom:1px solid var(--line)}
 .topbar a{color:var(--ink)}
 .login{max-width:420px;margin:40px auto;padding:0 16px}
@@ -150,19 +168,22 @@ dd.sm{font-size:14px;padding-top:5px}
 <main class="band" style="padding-top:0"><div class="wrap">
   <div class="tools">
     <input id="q" type="search" placeholder="名前・カナ・所属・資格で検索" aria-label="検索">
+    <details class="flt" id="flt"><summary>絞り込み・並び替え <span id="fsum"></span></summary><div class="fbody">
     <div id="chips" style="display:flex;flex-direction:column;gap:8px;width:100%"></div>
     <label class="sortl" style="margin-left:0">資格 <select id="qf"><option value="">（資格で絞り込み）</option></select><select id="qm"><option value="has">を持っている人</option><option value="no">を持っていない人</option></select></label>
     <button class="btn" id="add" type="button" hidden>＋ 作業員を追加</button>
     <button class="btn" id="qset" type="button">資格の設定</button>
     <label class="sortl" style="gap:6px"><input type="checkbox" id="grp" checked style="width:18px;height:18px">会社ごとに分ける</label>
     <label class="sortl" style="margin-left:0">並び順 <select id="sort"><option value="kana">名前（あいうえお順）</option><option value="age_d">年齢（高い順）</option><option value="age_a">年齢（若い順）</option><option value="exp_d">経験年数（長い順）</option><option value="exp_a">経験年数（短い順）</option><option value="role">役職順</option><option value="qual">資格の数が多い順</option><option value="qual_a">資格の数が少ない順</option><option value="trade">職種別</option><option value="org">所属別</option></select></label>
+  </div></details>
   </div>
   <div class="qkey"><span><span class="q on" style="--c:var(--ink)">✓ 保有</span></span><span><span class="q off">未保有</span></span><span>職種ごとの資格台帳の項目で表示。資格情報が未取得の人は「未取得」と出る。</span></div>
-  <div class="statusbar"><div class="hit" id="cnt" aria-live="polite"></div><div class="status" id="status" style="padding-top:0">読み込み中…</div></div>
+  <div class="statusbar"><div class="hit" id="cnt" aria-live="polite"></div><div class="vsw" role="group" aria-label="表示の大きさ"><button type="button" class="chip" data-view="mini" aria-pressed="true">小さく</button><button type="button" class="chip" data-view="full" aria-pressed="false">詳しく</button></div><div class="status" id="status" style="padding-top:0">読み込み中…</div></div>
   <div class="grid" id="grid"></div>
   <p class="note">出典の略称：ポータル＝ポータル手配表マスタ（2026/12/2 取得）、GS＝グリーンサイト従業員一覧（自社）、GF＝グリーンファイル作業員名簿（協力業者）、台帳＝資格管理台帳 v4（2026/12/1 更新）、手修正＝このカードで直接編集。現場はポータルの手配表（確定済み）。<br>個人情報を含むため、このページのURLと合言葉は社外に出さないこと。生年月日（日）・住所・電話・健診は載せていない。</p>
 </div></main>
 
+<div class="sheet" id="dsheet" hidden><div class="panel dpanel" role="dialog" aria-label="作業員の詳細"><div id="dcard"></div><div class="acts"><div></div><div><button class="btn" type="button" id="dclose">閉じる</button><button class="btn pri" type="button" id="dedit">編集する</button></div></div></div></div>
 <div class="sheet" id="sheet" hidden>
   <form class="panel" id="form" autocomplete="off">
     <h2 id="ftitle">作業員を編集</h2>

@@ -6,7 +6,7 @@ import CONFIG from './config.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const KEY = { pass: 'roumu.pass', who: 'roumu.who', grp: 'meibo.grp', pending: 'meibo.pending' };
+const KEY = { pass: 'roumu.pass', who: 'roumu.who', grp: 'meibo.grp', pending: 'meibo.pending', view: 'meibo.view' };
 const PATH = 'data/meibo/meibo.json';
 const TODAY = new Date(Date.now() + 9 * 3600e3); // 日本時間
 const todayStr = () => TODAY.toISOString().slice(0, 10);
@@ -47,6 +47,7 @@ const DEFQ = [
 ].map(([f, sh, g, sc, rq]) => ({ f, sh, g: GROUPS[g], sc, rq: rq || [] }));
 const cleanQ = items => (Array.isArray(items) && items.length ? items.filter(x => x && x.f).map(x => ({ f: String(x.f), sh: String(x.sh || x.f), g: GROUPS.includes(x.g) ? x.g : GROUPS[3], sc: SCOPES.includes(x.sc) ? x.sc : '共通', rq: Array.isArray(x.rq) ? x.rq.filter(r => r === '鳶' || r === '土工') : [], custom: !!x.custom })) : DEFQ.map(x => ({ ...x, rq: [...x.rq] })));
 
+let view = 'mini', detail = null;
 let sync = null, saveTimer = null, P = [], QS = cleanQ(null), DISP = {}, dsel = '', editing = null, delArmed = false;
 const canWrite = true; // 合言葉を知っている人は直せる（山積みと同じ）
 
@@ -184,12 +185,38 @@ function stats() {
   const os = ['すべて', ...[...new Set(P.map(p => p.o).filter(Boolean))].sort(cmpO)]; FG.o[1] = os; if (!os.includes(cur.o)) cur.o = 'すべて';
   $('orgs').innerHTML = os.slice(1).map(o => `<option value="${esc(o)}">`).join('');
 }
+function cardHTML(p, tag = 'button') {
+  return `<${tag} ${tag === 'button' ? 'type="button" ' : ''}class="card" data-id="${esc(p.id)}" style="--c:var(${TR[p.t] || '--kan'})">
+  <div class="top"><div class="face">${esc((p.n || '?')[0])}</div><div>
+   <div class="nm">${esc(p.n)}</div><div class="kana">${esc(p.k || ' ')}</div>
+   <div class="tags">${p.ret === '退職' ? `<span class="tag" style="background:var(--ng)">退職 ${esc(sl(p.retAt || ''))}</span>` : ''}<span class="tag">${esc(p.t)}</span>${p.r ? `<span class="tag role">${esc(p.r)}</span>` : ''}${p.lv ? `<span class="tag lv">CCUS ${esc(String(p.lv).replace(/\s*\(.*\)/, ''))}</span>` : ''}<span class="tag org">${esc(p.o)}</span></div></div></div>
+  <dl><div><dt>年齢</dt><dd>${p.age ?? '–'}<small>歳</small></dd></div><div><dt>経験</dt><dd>${p.exp ?? '–'}<small>年</small></dd></div><div><dt>資格</dt><dd>${p.q.length || '–'}<small>${p.q.length ? '件' : ''}</small></dd></div></dl>
+  ${siteHTML(p)}
+  ${qualHTML(p)}
+  ${srcHTML(p)}
+ </${tag}>`;
+}
+function miniHTML(p) {
+  const st = siteOf(p), miss = lacks(p).length;
+  return `<button type="button" class="mc${p.ret === '退職' ? ' ret' : ''}" data-id="${esc(p.id)}" style="--c:var(${TR[p.t] || '--kan'})" aria-label="${esc(p.n)}の詳細">
+  <span class="mtop"><span class="mt">${esc(p.t)}</span>${p.r ? `<span class="mrole">${esc(p.r)}</span>` : ''}${miss ? `<span class="mwarn" title="必須資格 ${miss}つ不足">!</span>` : ''}</span>
+  <span class="mn">${esc(p.n)}</span>
+  <span class="ms">${p.age ?? '–'}歳・経験${p.exp ?? '–'}年</span>
+  ${p.ret === '退職' ? '<span class="ms" style="color:var(--ng)">退職</span>' : st ? `<span class="msite">${st.leader === p.id ? '長 ' : ''}${esc(st.name)}</span>` : ''}
+ </button>`;
+}
+function openDetail(p) { detail = p; $('dcard').innerHTML = cardHTML(p, 'div'); $('dsheet').hidden = false; document.querySelector('.dpanel').scrollTop = 0; $('dedit').focus({ preventScroll: true }); }
+const closeDetail = () => { $('dsheet').hidden = true; detail = null; };
+function setView(v) { view = v === 'full' ? 'full' : 'mini'; document.querySelectorAll('.vsw .chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view)); $('grid').classList.toggle('mini', view === 'mini'); try { localStorage.setItem(KEY.view, view); } catch { } }
+function fsum() { const on = Object.entries(cur).filter(([, v]) => v !== 'すべて').map(([, v]) => v); if ($('qf').value) on.push(($('qm').value === 'has' ? '' : '無:') + (QS.find(x => x.f === $('qf').value) || {}).sh); $('fsum').textContent = on.length ? '（' + on.join('・') + '）' : ''; }
+
 function render() {
   const q = $('q').value.trim(), grp = $('grp').checked, qf = $('qf').value, qm = $('qm').value;
   const L = P.filter(p => (cur.kb === 'すべて' || p.kb === cur.kb) && (cur.t === 'すべて' || p.t === cur.t) && (cur.o === 'すべて' || p.o === cur.o) && siteOk(p) && stOk(p)
     && (!q || (p.n + (p.k || '') + (p.o || '') + p.q.join(' ')).includes(q))
     && (!qf || (qm === 'has' ? p.q.includes(qf) : (p.q.length > 0 && !p.q.includes(qf)))))
     .sort((a, b) => (grp ? cmpO(a.o, b.o) : 0) || (SORT[$('sort').value] || cmpK)(a, b));
+  fsum();
   const g = $('grid');
   const ret = cur.st === '退職者';
   $('cnt').innerHTML = `該当 ${L.length}名<small>／ ${ret ? '退職者' : '在籍'} ${P.filter(p => (p.ret === '退職') === ret).length}名</small>`;
@@ -198,15 +225,7 @@ function render() {
   const GC = {}; if (grp) L.forEach(p => { GC[p.o] = (GC[p.o] || 0) + 1; }); let lastO = null;
   g.innerHTML = L.map(p => {
     const hd = grp && p.o !== lastO ? `<h3 class="ogh">${esc(p.o || '所属なし')}<small>${p.o === '金子建設工業' ? '直轄' : '協力'}・${GC[p.o]}名</small></h3>` : ''; lastO = p.o;
-    return hd + `<button type="button" class="card" data-id="${esc(p.id)}" style="--c:var(${TR[p.t] || '--kan'})">
-  <div class="top"><div class="face">${esc((p.n || '?')[0])}</div><div>
-   <div class="nm">${esc(p.n)}</div><div class="kana">${esc(p.k || ' ')}</div>
-   <div class="tags">${p.ret === '退職' ? `<span class="tag" style="background:var(--ng)">退職 ${esc(sl(p.retAt || ''))}</span>` : ''}<span class="tag">${esc(p.t)}</span>${p.r ? `<span class="tag role">${esc(p.r)}</span>` : ''}${p.lv ? `<span class="tag lv">CCUS ${esc(String(p.lv).replace(/\s*\(.*\)/, ''))}</span>` : ''}<span class="tag org">${esc(p.o)}</span></div></div></div>
-  <dl><div><dt>年齢</dt><dd>${p.age ?? '–'}<small>歳</small></dd></div><div><dt>経験</dt><dd>${p.exp ?? '–'}<small>年</small></dd></div><div><dt>資格</dt><dd>${p.q.length || '–'}<small>${p.q.length ? '件' : ''}</small></dd></div></dl>
-  ${siteHTML(p)}
-  ${qualHTML(p)}
-  ${srcHTML(p)}
- </button>`;
+    return hd + (view === 'mini' ? miniHTML(p) : cardHTML(p));
   }).join('');
 }
 
@@ -248,11 +267,16 @@ function wire() {
   $('chips').addEventListener('change', e => { if (e.target.id === 'dsel') { dsel = e.target.value; FG.site[1] = siteList(); if (!FG.site[1].includes(cur.site)) cur.site = 'すべて'; drawChips(); render(); } });
   $('q').addEventListener('input', render); $('sort').addEventListener('change', render); $('qf').addEventListener('change', render); $('qm').addEventListener('change', render);
   $('grp').addEventListener('change', () => { try { localStorage.setItem(KEY.grp, $('grp').checked ? '1' : '0'); } catch { } render(); });
-  $('grid').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) openForm(P.find(p => p.id === c.dataset.id)); });
+  $('grid').addEventListener('click', e => { const m = e.target.closest('.mc'); if (m) return openDetail(P.find(p => p.id === m.dataset.id)); const c = e.target.closest('.card'); if (c) openForm(P.find(p => p.id === c.dataset.id)); });
+  document.querySelector('.vsw').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) { setView(b.dataset.view); render(); } });
+  $('dclose').onclick = closeDetail; $('dsheet').addEventListener('click', e => { if (e.target === $('dsheet')) closeDetail(); });
+  $('dedit').onclick = () => { const p = detail; closeDetail(); if (p) openForm(p); };
+  let v0 = 'mini'; try { v0 = localStorage.getItem(KEY.view) || 'mini'; } catch { } setView(v0);
+  if (matchMedia('(min-width:900px)').matches) $('flt').open = true;
   $('f_t').addEventListener('change', () => drawCk(curQ()));
   $('cancel').onclick = closeForm;
   $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeForm(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('sheet').hidden) closeForm(); if (!$('ssheet').hidden) closeSet(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('sheet').hidden) closeForm(); else if (!$('dsheet').hidden) closeDetail(); if (!$('ssheet').hidden) closeSet(); } });
   $('add').hidden = !canWrite; $('add').onclick = () => openForm(null);
   $('form').addEventListener('submit', e => {
     e.preventDefault();
