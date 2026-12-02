@@ -53,7 +53,11 @@ const canWrite = true; // 合言葉を知っている人は直せる（山積み
 
 const forT = t => GROUPS.map(g => [g, QS.filter(x => x.g === g && x.sc !== '非表示' && (x.sc === '共通' || t === '管理' || x.sc === t))]).filter(g => g[1].length);
 const reqOf = t => QS.filter(x => x.rq.includes(t));
-const lacks = p => (p.q.length ? reqOf(p.t).filter(x => !p.q.includes(x.f)) : []);
+// 上位資格で充足とみなす（安衛則37条：足場の作業主任者技能講習修了者は足場の特別教育を省略可）
+const COVER = { '足場作業従事者': ['足場作業主任者'] };
+const coverBy = (p, f) => (COVER[f] || []).find(c => p.q.includes(c)) || '';
+const hasQ = (p, f) => p.q.includes(f) || !!coverBy(p, f);
+const lacks = p => (p.q.length ? reqOf(p.t).filter(x => !hasQ(p, x.f)) : []);
 
 // ---------- 起動・合言葉 ----------
 async function boot() {
@@ -146,7 +150,7 @@ function siteHTML(p) {
 }
 function qualHTML(p) {
   const G = forT(p.t), held = new Set(p.q), unk = !p.q.length; let n = 0, tot = 0;
-  const rows = G.map(([g, xs]) => `<div class="qrow"><span class="qg">${g}</span>` + xs.map(x => { tot++; const h = held.has(x.f), r = x.rq.includes(p.t); if (h) n++; return `<span class="q ${h ? 'on' : 'off'}${r && !h && !unk ? ' need' : ''}" title="${esc(x.f)}${h ? '：保有' : '：未保有'}${r ? '（必須）' : ''}">${h ? '✓ ' : ''}${esc(x.sh)}${r && !h && !unk ? ' 必須' : ''}</span>`; }).join('') + '</div>').join('');
+  const rows = G.map(([g, xs]) => `<div class="qrow"><span class="qg">${g}</span>` + xs.map(x => { tot++; const cv = held.has(x.f) ? '' : coverBy(p, x.f), h = held.has(x.f) || !!cv, r = x.rq.includes(p.t); if (h) n++; return `<span class="q ${h ? 'on' : 'off'}${cv ? ' cov' : ''}${r && !h && !unk ? ' need' : ''}" title="${esc(x.f)}${cv ? '：' + esc(cv) + 'で充足（特別教育免除）' : h ? '：保有' : '：未保有'}${r ? '（必須）' : ''}">${h ? '✓ ' : ''}${esc(x.sh)}${cv ? '<small>（主任者で充足）</small>' : ''}${r && !h && !unk ? ' 必須' : ''}</span>`; }).join('') + '</div>').join('');
   const ex = p.q.filter(x => !G.some(g => g[1].some(y => y.f === x)));
   const exr = ex.length ? `<div class="qrow"><span class="qg">その他</span>${ex.map(x => `<span class="q on ex">✓ ${esc(x)}</span>`).join('')}</div>` : '';
   const miss = lacks(p).length, rq = reqOf(p.t).length && !unk ? (miss ? `<span class="unk ng">必須 ${miss}つ不足</span>` : '<span class="okr">必須 充足</span>') : '';
@@ -216,7 +220,7 @@ function render() {
   const q = $('q').value.trim(), grp = $('grp').checked, qf = $('qf').value, qm = $('qm').value;
   const L = P.filter(p => (cur.kb === 'すべて' || todayIds().has(p.id)) && (cur.t === 'すべて' || p.t === cur.t) && (cur.o === 'すべて' || p.o === cur.o) && siteOk(p) && stOk(p)
     && (!q || (p.n + (p.k || '') + (p.o || '') + p.q.join(' ')).includes(q))
-    && (!qf || (qm === 'has' ? p.q.includes(qf) : (p.q.length > 0 && !p.q.includes(qf)))))
+    && (!qf || (qm === 'has' ? hasQ(p, qf) : (p.q.length > 0 && !hasQ(p, qf)))))
     .sort((a, b) => (grp ? cmpO(a.o, b.o) : 0) || (SORT[$('sort').value] || cmpK)(a, b));
   fsum();
   const g = $('grid');
