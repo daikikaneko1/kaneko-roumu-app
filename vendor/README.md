@@ -4,3 +4,4 @@
 - `earth-day.jpg` … three-globe 2.45.6 の example 画像（NASA Blue Marble 由来・パブリックドメイン）。MIT License — https://github.com/vasturiano/three-globe
 
 CDN に頼らず自前で配信（社内アプリなので外部サービスが止まっても開けるように）。
+- `exceljs.min.js` … ExcelJS 4.4.0（作業手順書メーカーの Excel 出力用）。MIT License — https://github.com/exceljs/exceljs
