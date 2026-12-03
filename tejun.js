@@ -18,7 +18,7 @@ export const evalOf = p => p >= 20 ? '●●●' : p >= 15 ? '●●' : p >= 10 
 const todayStr = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
 let M = { S: [], D: {} }, demo = false, sync = null, editMode = false;
-let st = { sel: [], kind: 'すべて', q: '', open: {}, extra: {}, removed: {}, f: {} };
+let st = { sel: [], kind: 'すべて', q: '', open: {}, unfold: {}, extra: {}, removed: {}, f: {} };
 
 // ---------- マスタの変更（op）。競合したら最新に当て直す ----------
 // {t:'sec', id, d:{工程の項目}, steps:[手順…]} … 工程1つを丸ごと置き換え（無ければ追加）
@@ -51,7 +51,7 @@ const selSecs = () => st.sel.map(byId).filter(Boolean);
 const save = () => { if (demo) return; try { localStorage.setItem(KEY.state, JSON.stringify({ sel: st.sel, kind: st.kind, extra: st.extra, removed: st.removed, f: st.f })); } catch { } };
 function restore() {
   let s = null; try { s = JSON.parse(localStorage.getItem(KEY.state) || 'null'); } catch { }
-  if (!demo && s && Array.isArray(s.sel)) Object.assign(st, s, { q: '', open: {} });
+  if (!demo && s && Array.isArray(s.sel)) Object.assign(st, s, { q: '', open: {}, unfold: {} });
   else st.sel = DEF_SEL.filter(byId);
   if (!M.S.some(s => s.kind === st.kind)) st.kind = 'すべて';
   st.sel = st.sel.filter(byId);
@@ -60,7 +60,7 @@ function insertSorted(id) {
   const s = byId(id), key = x => (PH[x.ph] || 2) * 1000 + x.idx;
   let i = st.sel.findIndex(o => { const t = byId(o); return t && key(t) > key(s); }); if (i < 0) i = st.sel.length; st.sel.splice(i, 0, id);
 }
-function toggle(id) { const i = st.sel.indexOf(id); if (i >= 0) st.sel.splice(i, 1); else insertSorted(id); save(); render(); }
+function toggle(id) { const s0 = byId(id); if (s0 && st.unfold[s0.work] === undefined) st.unfold[s0.work] = true; const i = st.sel.indexOf(id); if (i >= 0) st.sel.splice(i, 1); else insertSorted(id); save(); render(); }
 
 // ---------- 集計（表紙）と本文 ----------
 function aggregate() {
@@ -90,12 +90,13 @@ function renderList() {
   const add = editMode ? '<button class="big sec addsec" type="button" data-new="1">＋ 工程を追加</button>' : '';
   if (!keys.length) { $('list').innerHTML = add + '<p class="empty">該当する工程がない。キーワードを変えてみて。</p>'; return; }
   $('list').innerHTML = add + keys.map(w => {
-    const g = groups[w], all = g.every(s => st.sel.includes(s.id));
-    return `<div class="grp"><span>${esc(w)} <small>${g.length}工程</small></span><button type="button" data-all="${esc(w)}">${all ? 'まとめて外す' : 'まとめて選ぶ'}</button></div>` + g.map(s => {
+    const g = groups[w], all = g.every(s => st.sel.includes(s.id)), n = g.filter(s => st.sel.includes(s.id)).length;
+    const openG = q || (st.unfold[w] ?? n > 0);
+    return `<button class="gh" type="button" data-g="${esc(w)}" aria-expanded="${!!openG}"><span>${esc(w)} ${n ? `<span class="cnt">${n}選択</span>` : ''}</span><small>${g.length}工程 <span class="arw">${openG ? '▲' : '▼'}</span></small></button>` + (!openG ? '' : `<button class="gall" type="button" data-all="${esc(w)}">${all ? 'まとめて外す' : 'まとめて選ぶ'}</button>` + g.map(s => {
       const on = st.sel.includes(s.id), steps = M.D[s.id] || [], reds = steps.filter(d => d.s * d.k >= 20).length, op = st.open[s.id];
       const body = op ? `<div class="steps"><ol>${steps.map(d => { const p = d.s * d.k; return `<li>${esc(d.o)}<span class="ev ${p >= 20 ? 'r' : p >= 15 ? 'y' : ''}">${evalOf(p)}</span><div class="k">災害：${esc(d.h)}／対策：${esc(d.m)}</div></li>`; }).join('')}</ol>${s.cols.some(Boolean) ? `<p class="k">${CATS.map(([, l], i) => s.cols[i] ? esc(l) + '：' + esc(s.cols[i]) : '').filter(Boolean).join('<br>')}</p>` : ''}</div>` : '';
       return `<div class="card${on ? ' on' : ''}"><div class="ch" data-t="${esc(s.id)}"><input type="checkbox" ${on ? 'checked' : ''} aria-label="${esc(s.name)}" tabindex="-1"><div><b>${esc(s.name)}</b><div class="meta"><span class="ph p${PH[s.ph] || 2}">${esc(s.ph)}</span><span>${steps.length}手順</span>${reds ? `<span class="ev r">●●● ${reds}</span>` : ''}</div></div><span>${editMode ? `<button class="more ed" type="button" data-e="${esc(s.id)}">✏️ 編集</button>` : ''}<button class="more" type="button" data-o="${esc(s.id)}">${op ? '閉じる' : '中身'}</button></span></div>${body}</div>`;
-    }).join('');
+    }).join(''));
   }).join('');
 }
 function renderDoc() {
@@ -104,7 +105,8 @@ function renderDoc() {
   $('agg').innerHTML = CATS.map(([k, l]) => `<div class="ag"><h3>${esc(l)}<small>${a[k].length}件</small></h3><div class="tags">${a[k].map(v => `<span class="tag">${esc(v)}<button type="button" aria-label="${esc(v)}を外す" data-rm="${k}" data-v="${esc(v)}">×</button></span>`).join('')}<span class="tag add"><input type="text" data-add="${k}" placeholder="＋追加" aria-label="${esc(l)}を追加"></span></div></div>`).join('');
   const rows = bodyRows(), reds = rows.filter(r => r.p >= 20).length, secs = selSecs();
   $('warn').innerHTML = reds ? `<div class="warn">重点管理（●●●）の手順 ${reds}件。TBM-KYで必ず読み合わせ。</div>` : '';
-  $('order').innerHTML = secs.length ? secs.map((s, i) => `<div class="oi"><span class="n">${i + 1}</span><span><span class="ph p${PH[s.ph] || 2}">${esc(s.ph)}</span> ${esc(s.name)}</span><span class="bt"><button type="button" data-mv="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="上へ">↑</button><button type="button" data-mv="${i}" data-d="1" ${i < secs.length - 1 ? '' : 'disabled'} aria-label="下へ">↓</button></span></div>`).join('') : '<p class="empty">まだ工程が選ばれていない。</p>';
+  $('order').innerHTML = secs.length ? secs.map((s, i) => `${!i || secs[i - 1].ph !== s.ph ? `<div class="phh">${esc(s.ph)}</div>` : ''}<div class="oi"><span class="n">${i + 1}</span><span>${esc(s.name)}<br><small class="k" style="color:var(--sub)">${esc(s.work)}・${(M.D[s.id] || []).length}手順</small></span><span class="bt"><button type="button" data-mv="${i}" data-d="-1" ${i ? '' : 'disabled'} aria-label="上へ">↑</button><button type="button" data-mv="${i}" data-d="1" ${i < secs.length - 1 ? '' : 'disabled'} aria-label="下へ">↓</button><button type="button" data-un="${esc(s.id)}" aria-label="${esc(s.name)}を外す">×</button></span></div>`).join('') : '<p class="empty">右の選択肢から工程を選ぶと、ここに並ぶ。</p>';
+  $('cCount').textContent = secs.length ? `${secs.length}工程・${rows.length}手順` : '';
   $('nSec').textContent = secs.length; $('nStep').textContent = rows.length; $('nRed').textContent = reds ? `●●● ${reds}件` : '';
   $('toXl').disabled = !secs.length;
 }
@@ -112,7 +114,7 @@ function render() { renderFilters(); renderList(); renderDoc(); }
 function tab(which) {
   const pick = which === 'pick';
   $('tabPick').setAttribute('aria-selected', pick); $('tabDoc').setAttribute('aria-selected', !pick);
-  $('pick').dataset.hide = !pick; $('doc').dataset.hide = pick; $('go').textContent = pick ? '表紙・出力へ' : '工程を選ぶへ'; window.scrollTo(0, 0);
+  document.body.classList.remove('cs'); $('pick').dataset.hide = !pick; $('doc').dataset.hide = pick; $('go').textContent = pick ? '表紙・出力へ' : '工程を選ぶへ'; window.scrollTo(0, 0);
 }
 function bind() {
   ['kouji', 'shokucho', 'basho', 'from', 'to', 'date', 'sekinin', 'biko'].forEach(k => {
@@ -136,10 +138,14 @@ function bind() {
     const k = i.dataset.add; split(i.value).forEach(v => { (st.extra[k] = st.extra[k] || []).push(v); st.removed[k] = (st.removed[k] || []).filter(x => x !== v); });
     save(); renderDoc(); const n = document.querySelector(`[data-add="${k}"]`); if (n) n.focus();
   });
-  $('order').addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; const i = +b.dataset.mv, j = i + (+b.dataset.d); [st.sel[i], st.sel[j]] = [st.sel[j], st.sel[i]]; save(); renderDoc(); });
+  $('list').addEventListener('click', e => { const g = e.target.closest('[data-g]'); if (!g) return; const w = g.dataset.g; st.unfold[w] = g.getAttribute('aria-expanded') !== 'true'; renderList(); }, true);
+  $('order').addEventListener('click', e => { const u = e.target.closest('[data-un]'); if (u) { toggle(u.dataset.un); return; } const b = e.target.closest('[data-mv]'); if (!b) return; const i = +b.dataset.mv, j = i + (+b.dataset.d); [st.sel[i], st.sel[j]] = [st.sel[j], st.sel[i]]; save(); renderDoc(); });
   $('clear').addEventListener('click', () => { st.sel = []; st.extra = {}; st.removed = {}; save(); render(); });
   $('tabPick').onclick = () => tab('pick'); $('tabDoc').onclick = () => tab('doc');
-  $('go').onclick = () => { if (matchMedia('(max-width:860px)').matches) tab($('tabPick').getAttribute('aria-selected') === 'true' ? 'doc' : 'pick'); else $('doc').scrollIntoView({ behavior: 'smooth' }); };
+  $('go').onclick = () => tab($('tabPick').getAttribute('aria-selected') === 'true' ? 'doc' : 'pick');
+  const chosenOpen = on => document.body.classList.toggle('cs', on);
+  $('openChosen').onclick = () => { if (matchMedia('(max-width:759px)').matches) { tab('pick'); chosenOpen(!document.body.classList.contains('cs')); } else { tab('pick'); $('chosen').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } };
+  $('cclose').onclick = () => chosenOpen(false); $('cback').onclick = () => chosenOpen(false);
   $('toXl').onclick = exportXlsx;
   $('editBtn').onclick = () => { editMode = !editMode; $('editBtn').setAttribute('aria-pressed', editMode); $('editBtn').textContent = editMode ? '✓ 編集を終える' : '✏️ 中身を編集'; if (editMode) tab('pick'); renderList(); };
   $('eform').addEventListener('click', onEditorClick);
