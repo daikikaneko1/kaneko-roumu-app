@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2b3a55">
+<title>作業手順書メーカー</title>
+<style>
+/* VOICE work: 現場で職長がスマホで使う道具
+   IDEA 現場の安全掲示板・KYボード（紺の枠・安全黄の帯・●●●は赤札）
+   PICTURE 選んだ工程から自動で埋まる「表紙」カード（設備・工具・保護具・資材・資格）
+   COLOUR 白地、紺 #1F3864、安全黄 #F5B700、危険赤 #C00000
+   TYPE Noto Sans JP 900 見出し + 400/700 本文
+   LAYOUT PC: 左に工程リスト / 右に表紙プレビュー（sticky）。スマホ: タブ切替＋下部固定バー */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1424);--panel:light-dark(#f4f6fa,#161f33);--line:light-dark(#d5dbe6,#2a3650);--ink:light-dark(#121826,#e9edf5);--sub:light-dark(#5a6475,#9aa6bb);--navy:light-dark(#2b3a55,#8fb0e8);--navyBg:#2b3a55;--yel:#F5B700;--yelSoft:light-dark(#fff4cc,#3a3110);--red:light-dark(#C00000,#ff6b6b);--redSoft:light-dark(#fde2e2,#3b1616);--sel:light-dark(#eef3ff,#1a2846)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Hiragino Sans",system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+.gut{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+header{background:var(--navyBg);color:#fff;border-bottom:6px solid var(--yel);padding-block:18px 14px}
+header .row{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 16px;max-width:1240px;margin:0 auto}
+h1{font-weight:900;font-size:clamp(26px,5vw,36px);line-height:1.1;letter-spacing:-.01em;margin:0}
+header p{margin:4px 0 0;font-size:14px;opacity:.85}
+.src{font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.src button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}
+.tabs{display:flex;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs button{flex:1;padding:12px 4px;font:700 15px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;background:none;border:0;border-bottom:3px solid transparent;color:var(--sub);cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--navy);border-color:var(--yel)}
+main{max-width:1240px;margin:0 auto;padding-block:20px}
+main>section[data-hide=true]{display:none}
+.pickgrid{display:grid;grid-template-columns:minmax(280px,.85fr) minmax(0,1.15fr);gap:24px;align-items:start}
+.chosen{position:sticky;top:60px;max-height:calc(100vh - 170px);overflow:auto;border:2px solid var(--navyBg);border-radius:12px;padding:12px 14px;background:var(--bg)}
+.chosen .ch2{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px}
+.chosen .ch2 h2{margin:0}
+.chosen .ch2 small{color:var(--sub);font-size:13px}
+.chosen .x{display:none;border:0;background:none;font-size:24px;line-height:1;color:var(--sub);cursor:pointer;width:44px;height:44px}
+.chosen .cacts{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px}
+.chosen .cacts button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 12px;font:700 13px system-ui,sans-serif;cursor:pointer}
+.phh{font-size:12px;font-weight:700;color:var(--sub);margin:12px 0 0;padding-bottom:2px;border-bottom:2px solid var(--line)}
+#cback{display:none;position:fixed;inset:0;background:color-mix(in srgb,#000 45%,transparent);z-index:14}
+@media(max-width:759px){.pickgrid{grid-template-columns:minmax(0,1fr)}.chosen{display:none}body.cs .chosen{display:block;position:fixed;left:0;right:0;bottom:0;top:auto;max-height:80vh;z-index:15;border-radius:14px 14px 0 0;border-width:2px 0 0;padding:14px max(16px,4vw) calc(20px + env(safe-area-inset-bottom,0px))}body.cs #cback{display:block}.chosen .x{display:block}}
+#doc{max-width:900px;margin:0 auto}
+.gh{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:900 15px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;cursor:pointer;text-align:left}
+.gh small{color:var(--sub);font-weight:400;font-size:13px;white-space:nowrap}
+.gh .cnt{background:var(--navyBg);color:#fff;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700}
+.gh .arw{color:var(--sub)}
+.gall{font:700 13px system-ui,sans-serif;color:var(--navy);background:none;border:0;cursor:pointer;padding:4px 0 8px;display:block;margin-left:auto}
+h2{font-size:20px;font-weight:900;margin:0 0 10px;color:var(--navy)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:7px 14px;font:700 14px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;cursor:pointer;min-height:38px}
+.chip[aria-pressed=true]{background:var(--navyBg);color:#fff;border-color:var(--navyBg)}
+input[type=search],input[type=text],input[type=date],textarea{width:100%;font:16px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.grp{margin:18px 0 6px;font-weight:900;font-size:15px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.grp small{color:var(--sub);font-weight:400;font-size:13px}
+.grp button{font:700 13px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;color:var(--navy);background:none;border:0;cursor:pointer;padding:4px}
+.card{border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:var(--bg);overflow:hidden}
+.card.on{border-color:var(--navy);background:var(--sel);box-shadow:inset 4px 0 0 var(--yel)}
+.ch{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:4px;padding:8px 8px 8px 4px;cursor:pointer}
+.ch input{width:24px;height:24px;margin:0 auto;accent-color:#2b3a55;cursor:pointer}
+.ch b{display:block;font-size:15px;line-height:1.35}
+.meta{font-size:13px;color:var(--sub);display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+.ph{font-size:12px;font-weight:700;border-radius:4px;padding:0 6px;border:1px solid currentColor}
+.ph.p1{color:#2e7d32}.ph.p2{color:var(--navy)}.ph.p3{color:#8a5a00}
+.more{background:none;border:0;color:var(--navy);font:700 13px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;padding:8px;cursor:pointer;white-space:nowrap}
+.steps{padding:0 12px 12px 48px;font-size:14px}
+.steps ol{margin:0;padding-left:18px}
+.steps li{margin:4px 0}
+.steps .k{color:var(--sub);font-size:13px}
+.ev{display:inline-block;font-size:12px;font-weight:700;padding:0 5px;border-radius:4px;margin-left:4px;white-space:nowrap}
+.ev.r{background:var(--redSoft);color:var(--red)}.ev.y{background:var(--yelSoft)}
+.side{align-self:start}
+@media(max-width:860px){.side{position:static}}
+.cover{border:2px solid var(--navyBg);border-radius:12px;overflow:hidden}
+.cover .t{background:var(--navyBg);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
+.cover .t b{font-size:22px;font-weight:900;letter-spacing:.2em}
+.cover .t span{font-size:13px;opacity:.9}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.kv label{font-size:13px;font-weight:700;color:var(--sub);display:block;margin-bottom:3px}
+.kv .w{grid-column:1/-1}
+@media(max-width:480px){.kv{grid-template-columns:minmax(0,1fr)}}
+.agg{padding:6px 16px 12px}
+.ag{padding:10px 0;border-bottom:1px dashed var(--line)}
+.ag:last-child{border-bottom:0}
+.ag h3{font-size:14px;margin:0 0 6px;display:flex;justify-content:space-between;gap:8px}
+.ag h3 small{color:var(--sub);font-weight:400}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 4px 3px 9px;font-size:14px;display:inline-flex;align-items:center;gap:2px}
+.tag button{border:0;background:none;color:var(--sub);font-size:16px;line-height:1;cursor:pointer;width:26px;height:26px;border-radius:4px}
+.tag.add{padding:0;border-style:dashed;background:none}
+.tag.add input{border:0;width:8.5em;padding:5px 8px;font-size:14px;background:none}
+.empty{color:var(--sub);font-size:14px}
+.warn{margin:0 16px 14px;padding:10px 12px;border-radius:8px;background:var(--redSoft);color:var(--red);font-weight:700;font-size:14px}
+.order{margin-top:22px}
+.oi{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.oi .n{font-weight:900;color:var(--navy);width:1.6em;text-align:right}
+.oi .bt{display:flex;gap:4px}
+.oi button{width:40px;height:40px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;font-size:16px;cursor:pointer}
+.oi button:disabled{opacity:.3}
+.out{margin-top:22px;padding:16px;background:var(--panel);border-radius:12px}
+.out .btns{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:10px;margin-top:10px}
+.big{min-height:52px;border-radius:10px;font:900 16px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;cursor:pointer;border:2px solid var(--navyBg);padding:8px 12px}
+.big.pri{background:var(--navyBg);color:#fff}
+.big.sec{background:var(--bg);color:var(--navy)}
+.big:disabled{opacity:.45;cursor:default}
+.msg{margin-top:10px;font-size:14px;overflow-wrap:anywhere}
+.msg a{color:var(--navy);font-weight:700}
+.msg.err{color:var(--red)}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--navyBg);color:#fff;border-top:4px solid var(--yel);padding-block:10px calc(10px + env(safe-area-inset-bottom,0px))}
+.bar .in{max-width:1240px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bar .c{font-size:14px;line-height:1.3;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:6px 10px;text-align:left;font-weight:400;font-family:inherit}
+.bar .c b{font-size:20px;font-weight:900;color:var(--yel)}
+.bar button{background:var(--yel);color:#1a1a1a;border:0;border-radius:10px;font:900 15px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;padding:12px 16px;cursor:pointer;white-space:nowrap}
+.bar .clr{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);font-weight:700}
+.note{font-size:13px;color:var(--sub);margin-top:8px}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-block:8px;font-size:14px;border-bottom:1px solid var(--line)}
+.topbar a{color:var(--ink)}
+.login{max-width:420px;margin:40px auto;display:grid;gap:12px}
+.login input{min-height:48px}
+.src button[aria-pressed=true]{background:var(--yel);color:#1a1a1a;border-color:var(--yel);font-weight:700}
+.addsec{width:100%;margin:4px 0 6px}
+.more.ed{color:#8a5a00}
+.sheet{position:fixed;inset:0;background:color-mix(in srgb,#000 45%,transparent);display:flex;justify-content:center;align-items:flex-end;z-index:20}
+.panel{background:var(--bg);width:min(760px,100%);max-height:92vh;overflow:auto;border-radius:14px 14px 0 0;padding:20px max(16px,4vw) calc(20px + env(safe-area-inset-bottom,0px))}
+@media(min-width:700px){.sheet{align-items:center}.panel{border-radius:14px}}
+.panel h3{font-size:15px;margin:18px 0 8px;color:var(--navy)}
+.panel label{display:block;font-size:13px;font-weight:700;color:var(--sub)}
+.panel label input,.panel label textarea,.panel label select{margin-top:3px;color:var(--ink);font-weight:400}
+.panel select{width:100%;font:16px system-ui,sans-serif;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.eg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.eg .w{grid-column:1/-1}
+@media(max-width:560px){.eg{grid-template-columns:minmax(0,1fr)}}
+.estep{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;display:grid;gap:8px;background:var(--panel)}
+.estep .sh{display:flex;align-items:center;gap:8px}
+.estep .sb{margin-left:auto;display:flex;gap:4px}
+.estep .sb button{min-width:40px;height:40px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;font-size:15px;cursor:pointer}
+.estep .sb button:disabled{opacity:.3}
+.sk{display:grid;grid-template-columns:5em 5em minmax(0,1fr);gap:8px}
+.eacts{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px;position:sticky;bottom:calc(-20px - env(safe-area-inset-bottom,0px));background:var(--bg);padding-block:10px}
+.eacts span{display:flex;gap:8px}
+.big.del{background:var(--bg);color:var(--red);border-color:var(--red)}
+</style>
+</head>
+<body>
+<div class="topbar gut"><a href="menu.html">← メニュー</a><span id="sstat"></span></div>
+<header class="gut">
+  <div class="row">
+    <div>
+      <h1>作業手順書メーカー</h1>
+      <p>工程を選ぶ → 表紙が自動で埋まる → Excelで出力</p>
+    </div>
+    <div class="src"><button id="editBtn" type="button" aria-pressed="false" hidden>✏️ 中身を編集</button></div>
+  </div>
+</header>
+<div id="gate" class="gut"></div>
+<div id="app" hidden>
+<nav class="tabs gut" role="tablist">
+  <button role="tab" id="tabPick" aria-selected="true" type="button">① 工程を選ぶ</button>
+  <button role="tab" id="tabDoc" aria-selected="false" type="button">② 表紙・出力</button>
+</nav>
+<main class="gut">
+  <section id="pick" class="pickgrid">
+    <aside id="chosen" class="chosen" aria-label="選んだ工程">
+      <div class="ch2"><h2>選んだ工程 <small id="cCount"></small></h2><button class="x" id="cclose" type="button" aria-label="閉じる">×</button></div>
+      <div id="order"></div>
+      <div class="cacts"><span class="note" style="margin:0">準備→本作業→後片付けの順。↑↓で入れ替え</span><button id="clear" type="button">全部外す</button></div>
+    </aside>
+    <div class="choices">
+      <h2>選択肢</h2>
+      <div class="filters" id="filters"></div>
+      <input type="search" id="q" placeholder="キーワードで探す（例：足場、玉掛、打設）" aria-label="キーワード検索">
+      <div id="list"></div>
+    </div>
+  </section>
+  <section id="doc" class="side">
+    <div class="cover">
+      <div class="t"><b>作業手順書</b><span>金子建設工業株式会社</span></div>
+      <div class="kv">
+        <div class="w"><label>作業名（自動）</label><div id="wname" style="font-weight:700">工程を選んでください</div></div>
+        <div class="w"><label for="f_kouji">工事名</label><input type="text" id="f_kouji"></div>
+        <div><label for="f_shokucho">担当職長名</label><input type="text" id="f_shokucho"></div>
+        <div><label for="f_basho">作業場所</label><input type="text" id="f_basho"></div>
+        <div><label for="f_from">作業期間（開始）</label><input type="date" id="f_from"></div>
+        <div><label for="f_to">作業期間（終了）</label><input type="date" id="f_to"></div>
+        <div><label for="f_date">作成年月日</label><input type="date" id="f_date"></div>
+        <div><label for="f_sekinin">作成責任者</label><input type="text" id="f_sekinin"></div>
+        <div class="w"><label for="f_biko">備考（打合せ事項・確認事項等）</label><textarea id="f_biko" rows="2"></textarea></div>
+      </div>
+      <div class="agg" id="agg"></div>
+      <div id="warn"></div>
+    </div>
+    <div class="out">
+      <h2 style="margin:0">出力</h2>
+      <div class="btns">
+        <button class="big pri" id="toXl" type="button">Excel（.xlsx）で保存</button>
+      </div>
+      <div class="msg" id="msg" aria-live="polite"></div>
+      <p class="note">A4横・1ページ幅で印刷できる形。Googleスプレッドシートで使うときは、保存したファイルをGoogleドライブに入れて開く。</p>
+    </div>
+  </section>
+</main>
+<div class="bar"><div class="in gut">
+  <button class="c" id="openChosen" type="button">選択済み <b id="nSec">0</b> 工程 / <b id="nStep">0</b> 手順 ▲<br><span id="nRed" style="font-size:13px"></span></button>
+  <button id="go" type="button">表紙・出力へ</button>
+</div></div>
+</div>
+<div id="cback"></div>
+<div class="sheet" id="esheet" hidden><form class="panel" id="eform" autocomplete="off" role="dialog" aria-label="工程の編集"></form></div>
+<script type="module" src="tejun.js"></script>
+</body>
+</html>
