@@ -27,11 +27,28 @@ h1{font-weight:900;font-size:clamp(26px,5vw,36px);line-height:1.1;letter-spacing
 header p{margin:4px 0 0;font-size:14px;opacity:.85}
 .src{font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .src button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}
-.tabs{display:none;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs{display:flex;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
 .tabs button{flex:1;padding:12px 4px;font:700 15px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;background:none;border:0;border-bottom:3px solid transparent;color:var(--sub);cursor:pointer}
 .tabs button[aria-selected=true]{color:var(--navy);border-color:var(--yel)}
-main{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:28px;padding-block:20px}
-@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}.tabs{display:flex}main>section[data-hide=true]{display:none}}
+main{max-width:1240px;margin:0 auto;padding-block:20px}
+main>section[data-hide=true]{display:none}
+.pickgrid{display:grid;grid-template-columns:minmax(280px,.85fr) minmax(0,1.15fr);gap:24px;align-items:start}
+.chosen{position:sticky;top:60px;max-height:calc(100vh - 170px);overflow:auto;border:2px solid var(--navyBg);border-radius:12px;padding:12px 14px;background:var(--bg)}
+.chosen .ch2{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px}
+.chosen .ch2 h2{margin:0}
+.chosen .ch2 small{color:var(--sub);font-size:13px}
+.chosen .x{display:none;border:0;background:none;font-size:24px;line-height:1;color:var(--sub);cursor:pointer;width:44px;height:44px}
+.chosen .cacts{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px}
+.chosen .cacts button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 12px;font:700 13px system-ui,sans-serif;cursor:pointer}
+.phh{font-size:12px;font-weight:700;color:var(--sub);margin:12px 0 0;padding-bottom:2px;border-bottom:2px solid var(--line)}
+#cback{display:none;position:fixed;inset:0;background:color-mix(in srgb,#000 45%,transparent);z-index:14}
+@media(max-width:759px){.pickgrid{grid-template-columns:minmax(0,1fr)}.chosen{display:none}body.cs .chosen{display:block;position:fixed;left:0;right:0;bottom:0;top:auto;max-height:80vh;z-index:15;border-radius:14px 14px 0 0;border-width:2px 0 0;padding:14px max(16px,4vw) calc(20px + env(safe-area-inset-bottom,0px))}body.cs #cback{display:block}.chosen .x{display:block}}
+#doc{max-width:900px;margin:0 auto}
+.gh{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:900 15px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;cursor:pointer;text-align:left}
+.gh small{color:var(--sub);font-weight:400;font-size:13px;white-space:nowrap}
+.gh .cnt{background:var(--navyBg);color:#fff;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700}
+.gh .arw{color:var(--sub)}
+.gall{font:700 13px system-ui,sans-serif;color:var(--navy);background:none;border:0;cursor:pointer;padding:4px 0 8px;display:block;margin-left:auto}
 h2{font-size:20px;font-weight:900;margin:0 0 10px;color:var(--navy)}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:7px 14px;font:700 14px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;cursor:pointer;min-height:38px}
@@ -94,7 +111,7 @@ input[type=search],input[type=text],input[type=date],textarea{width:100%;font:16
 .msg.err{color:var(--red)}
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--navyBg);color:#fff;border-top:4px solid var(--yel);padding-block:10px calc(10px + env(safe-area-inset-bottom,0px))}
 .bar .in{max-width:1240px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
-.bar .c{font-size:14px;line-height:1.3}
+.bar .c{font-size:14px;line-height:1.3;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:10px;padding:6px 10px;text-align:left;font-weight:400;font-family:inherit}
 .bar .c b{font-size:20px;font-weight:900;color:var(--yel)}
 .bar button{background:var(--yel);color:#1a1a1a;border:0;border-radius:10px;font:900 15px system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;padding:12px 16px;cursor:pointer;white-space:nowrap}
 .bar .clr{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);font-weight:700}
@@ -145,11 +162,18 @@ input[type=search],input[type=text],input[type=date],textarea{width:100%;font:16
   <button role="tab" id="tabDoc" aria-selected="false" type="button">② 表紙・出力</button>
 </nav>
 <main class="gut">
-  <section id="pick">
-    <h2>工程を選ぶ</h2>
-    <div class="filters" id="filters"></div>
-    <input type="search" id="q" placeholder="キーワードで探す（例：足場、玉掛、打設）" aria-label="キーワード検索">
-    <div id="list"></div>
+  <section id="pick" class="pickgrid">
+    <aside id="chosen" class="chosen" aria-label="選んだ工程">
+      <div class="ch2"><h2>選んだ工程 <small id="cCount"></small></h2><button class="x" id="cclose" type="button" aria-label="閉じる">×</button></div>
+      <div id="order"></div>
+      <div class="cacts"><span class="note" style="margin:0">準備→本作業→後片付けの順。↑↓で入れ替え</span><button id="clear" type="button">全部外す</button></div>
+    </aside>
+    <div class="choices">
+      <h2>選択肢</h2>
+      <div class="filters" id="filters"></div>
+      <input type="search" id="q" placeholder="キーワードで探す（例：足場、玉掛、打設）" aria-label="キーワード検索">
+      <div id="list"></div>
+    </div>
   </section>
   <section id="doc" class="side">
     <div class="cover">
@@ -168,11 +192,6 @@ input[type=search],input[type=text],input[type=date],textarea{width:100%;font:16
       <div class="agg" id="agg"></div>
       <div id="warn"></div>
     </div>
-    <div class="order">
-      <h2>手順の並び順</h2>
-      <div id="order"></div>
-      <p class="note">準備 → 本作業 → 後片付け の順で自動で並ぶ。↑↓で入れ替えられる。</p>
-    </div>
     <div class="out">
       <h2 style="margin:0">出力</h2>
       <div class="btns">
@@ -184,10 +203,11 @@ input[type=search],input[type=text],input[type=date],textarea{width:100%;font:16
   </section>
 </main>
 <div class="bar"><div class="in gut">
-  <div class="c"><b id="nSec">0</b> 工程 / <b id="nStep">0</b> 手順<br><span id="nRed" style="font-size:13px"></span></div>
-  <div style="display:flex;gap:8px"><button class="clr" id="clear" type="button">クリア</button><button id="go" type="button">表紙・出力へ</button></div>
+  <button class="c" id="openChosen" type="button">選択済み <b id="nSec">0</b> 工程 / <b id="nStep">0</b> 手順 ▲<br><span id="nRed" style="font-size:13px"></span></button>
+  <button id="go" type="button">表紙・出力へ</button>
 </div></div>
 </div>
+<div id="cback"></div>
 <div class="sheet" id="esheet" hidden><form class="panel" id="eform" autocomplete="off" role="dialog" aria-label="工程の編集"></form></div>
 <script type="module" src="tejun.js"></script>
 </body>
