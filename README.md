@@ -250,13 +250,15 @@
 ### ファイル
 `keihi.html`・`keihi.js`（画面）、`keihi-core.js`（費目・自動振り分け・集計・傾向コメント・Gmail 取り込み・Excel 取り込み）、`keihi-read.js`（カード CSV・写真の読み取り・突き合わせ）、`keihi-export.js`（経理向け Excel の形）、`keihi-xlsx.js`（xlsx の読み書き）、`keihi-config.js`、`gas/keihi-gmail.gs`。テスト：`node --test tests/keihi.test.mjs`（架空のデータだけ）。
 
-## アプリ台帳（apps.json）とメニューの出し分け（2026-12-04）
-- 社員メニュー（`menu.html`）と社長メニュー（`home.html`）に並ぶアプリは **`apps.json` 1つで決まる**。新しいアプリを作ったら `apps` に1つ足すだけで両方のメニューに出る（HTML は直さない）。
-- 項目：`id`・`name`・`icon`・`color`（アイコンの背景）・`desc`・`url`・`category`（`categories` の id）・`audience`・`added`（追加日）・`updated`（更新日）・`globe`（社長メニューの地球儀に出すとき `label`/`place`/`lat`/`lng`）。
-- `audience`：`staff`＝社員メニューと社長メニューの両方／`boss`＝社長メニューだけ（経費精算・パトロール履歴）。
+## アプリ台帳（apps.json）とレベル別の出し分け（2026-12-04）
+- 社員メニュー（`menu.html`）と社長メニュー（`home.html`）に並ぶアプリは **`apps.json` 1つで決まる**。新しいアプリを作ったら `apps` に1つ足すだけで出る（HTML は直さない）。
+- 項目：`id`・`name`・`icon`・`color`（アイコンの背景）・`desc`・`url`・`category`（`categories` の id）・`level`・`added`（追加日）・`updated`（更新日）・`globe`（社長メニューの地球儀に出すとき `label`/`place`/`lat`/`lng`）。
+- **レベル**：`levels` に 1〜3＝管理者の3段階、4＝社長。アプリの `level` は「見られる一番下のレベル」（例 2 ならレベル2・3・社長に出る）。`group` は Microsoft 365（Entra ID）のグループ名。
+  - `menu.html`：Cloudflare Access の裏で開いたときは `/cdn-cgi/access/get-identity` の groups からその人のレベルを決め、そこまでのアプリを出す。分からないとき（今の GitHub Pages など）は一番下のレベルの分だけ。
+  - `home.html`：社長だけのアプリ（一番上の level）を大きいボタン、それ以外を「管理者と共通」（レベル2以上のものは「〜」付きでレベル名）。
 - 新着が分かるしくみ：追加から14日は「NEW」、更新から7日は「更新」のバッジ。カテゴリ見出しにも NEW の数。上の「お知らせ」に `news`（直近30日・3件、見えるアプリの分だけ）と、**その端末で前回開いたあとに増えたアプリ**（初めて開いた端末では出さない）。カテゴリは折りたためて、開閉は端末ごとに覚える。
-- 直したら `node --test tests/*.mjs`（`tests/apps.test.mjs` が ID 重複・カテゴリ・日付・ファイルの有無・社員メニューに boss が出ないことを確かめる）。
-- **注意：出し分けは見せ方だけで鍵ではない。** このサイトは公開なので `apps.json` も `keihi.html` も URL を知っていれば誰でも開ける。社長用のデータを守っているのは、パトロール／経費の**別の合言葉による暗号化**（社員の合言葉では復号できない）。ただし社員の合言葉で開ける GitHub トークンは `kaneko-roumu-data` 全体に書き込めるので、`data/keihi/` などを**消す・壊す**ことはできる（読めない。git 履歴から戻せる）。
+- 直したら `node --test tests/*.mjs`（`tests/apps.test.mjs` が ID 重複・カテゴリ・レベル・日付・ファイルの有無・一番下のレベルに社長用が出ないことを確かめる）。
+- **注意：メニューの出し分けは見せ方だけで鍵ではない。** 本当に止めるのは Cloudflare Access（アプリのページごとに許可するグループを決める）。データは今のところ合言葉ごと（労務・名簿・手順書は同じ合言葉、出来高は別の鍵、パトロール・経費は社長の合言葉）なので、レベルでデータまで分けたいときは合言葉／鍵もレベルごとに分ける必要がある。合言葉で開ける GitHub トークンは `kaneko-roumu-data` 全体に書き込めるので、他のデータを**消す・壊す**ことはできる（読めない。git 履歴から戻せる）。
 
 ## 社長メニュー（home.html）
 

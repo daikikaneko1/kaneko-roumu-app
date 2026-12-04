@@ -9,12 +9,12 @@ const reg = JSON.parse(fs.readFileSync(new URL('apps.json', root), 'utf8'));
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 test('apps.json：必須項目・ID重複・カテゴリ・日付・ファイルの有無', () => {
-  const ids = new Set(), cats = new Set(reg.categories.map(c => c.id));
+  const ids = new Set(), cats = new Set(reg.categories.map(c => c.id)), lvs = new Set(reg.levels.map(l => l.id));
   for (const a of reg.apps) {
-    for (const k of ['id', 'name', 'icon', 'desc', 'url', 'category', 'audience', 'added', 'updated']) assert.ok(a[k], `${a.id || '?'}：${k} がない`);
+    for (const k of ['id', 'name', 'icon', 'desc', 'url', 'category', 'level', 'added', 'updated']) assert.ok(a[k], `${a.id || '?'}：${k} がない`);
     assert.ok(!ids.has(a.id), `ID が重複：${a.id}`); ids.add(a.id);
     assert.ok(cats.has(a.category), `${a.id}：カテゴリ ${a.category} が categories にない`);
-    assert.ok(['staff', 'boss'].includes(a.audience), `${a.id}：audience は staff か boss`);
+    assert.ok(lvs.has(a.level), `${a.id}：level ${a.level} が levels にない`);
     assert.match(a.added, DATE); assert.match(a.updated, DATE);
     assert.ok(a.updated >= a.added, `${a.id}：updated が added より前`);
     const path = a.url.split(/[?#]/)[0], file = path === './' || path === '' ? 'index.html' : path;
@@ -24,15 +24,25 @@ test('apps.json：必須項目・ID重複・カテゴリ・日付・ファイル
   for (const n of reg.news || []) { assert.match(n.date, DATE); assert.ok(ids.has(n.app), `お知らせの app ${n.app} が apps にない`); }
 });
 
-test('社員メニューには社長用（boss）を出さない', () => {
-  const staff = P.visibleApps(reg, 'staff');
-  assert.ok(staff.length > 0);
-  assert.ok(staff.every(a => a.audience === 'staff'));
-  assert.ok(!staff.some(a => a.id === 'keihi'));
-  assert.equal(P.visibleApps(reg, 'boss').length, reg.apps.length);
+test('レベルごとの出し分け：一番下には社長だけのアプリを出さない', () => {
+  const low = P.visibleApps(reg, P.minLevel(reg)), top = P.maxLevel(reg);
+  assert.ok(low.length > 0);
+  assert.ok(low.every(a => a.level === P.minLevel(reg)));
+  assert.ok(!low.some(a => a.id === 'keihi'));
+  assert.equal(P.visibleApps(reg, top).length, reg.apps.length);
   const now = Date.parse('2026-12-04T09:00:00+09:00');
-  const html = P.treeHTML(reg, staff, now) + P.newsHTML(reg, staff, [], now);
+  const html = P.treeHTML(reg, low, now) + P.newsHTML(reg, low, [], now);
   assert.ok(!html.includes('keihi.html') && !html.includes('patrol.html'));
+  const r2 = { ...reg, apps: [{ id: 'a', level: 1 }, { id: 'b', level: 2 }, { id: 'c', level: 3 }, { id: 'd', level: 4 }] };
+  assert.deepEqual(P.visibleApps(r2, 2).map(a => a.id), ['a', 'b']);
+});
+
+test('ログイン情報のグループからレベルを決める', () => {
+  const g = id => reg.levels.find(l => l.id === id).group;
+  assert.equal(P.levelOf(reg, null), null);
+  assert.equal(P.levelOf(reg, { groups: ['他のグループ'] }), null);
+  assert.equal(P.levelOf(reg, { groups: [g(2)] }), 2);
+  assert.equal(P.levelOf(reg, { groups: [{ name: g(1) }, { name: g(3) }] }), 3);
 });
 
 test('NEW（14日）・更新（7日）のバッジ', () => {

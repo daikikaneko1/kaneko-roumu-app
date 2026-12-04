@@ -7,8 +7,22 @@ const day = s => Date.parse(s + 'T00:00:00+09:00');
 const daysSince = (s, now) => Math.floor((now - day(s)) / 864e5);
 export const todayJST = (now = Date.now()) => new Date(now + 9 * 36e5).toISOString().slice(0, 10);
 
-// view：'staff'＝社員メニュー（社員用だけ）／'boss'＝社長メニュー（全部）
-export const visibleApps = (reg, view) => reg.apps.filter(a => view === 'boss' || a.audience === 'staff');
+// level：見る人のレベル（levels の id）。アプリの level 以上の人にだけ出す
+export const visibleApps = (reg, level) => reg.apps.filter(a => a.level <= level);
+export const levelName = (reg, id) => (reg.levels.find(l => l.id === id) || {}).name || '';
+export const minLevel = reg => Math.min(...reg.levels.map(l => l.id));
+export const maxLevel = reg => Math.max(...reg.levels.map(l => l.id));
+
+// Cloudflare Access のログイン情報（groups＝M365 のグループ名）から、その人の一番上のレベル。分からなければ null
+export function levelOf(reg, identity) {
+  const gs = (identity && identity.groups || []).map(g => typeof g === 'string' ? g : (g && (g.name || g.id)));
+  const hit = reg.levels.filter(l => gs.includes(l.group)).map(l => l.id);
+  return hit.length ? Math.max(...hit) : null;
+}
+// Access の裏にいるときだけ取れる（GitHub Pages では 404 → null）
+export async function fetchIdentity() {
+  try { const r = await fetch('/cdn-cgi/access/get-identity', { credentials: 'include' }); return r.ok ? await r.json() : null; } catch { return null; }
+}
 
 // 'new'（追加から14日）／'upd'（更新から7日）／null
 export function badgeOf(app, now = Date.now()) {
@@ -39,7 +53,7 @@ const md = s => { const [, m, d] = s.split('-'); return `${+m}/${+d}`; };
 
 export const tileHTML = (a, now) =>
   `<a class="tile" href="${esc(a.url)}"><span class="ic" style="background:${esc(a.color || '#eef1f5')}">${esc(a.icon)}</span><span><b>${esc(a.name)}${BADGE[badgeOf(a, now)] || ''}</b><span class="d">${esc(a.desc)}</span></span><span class="ar">›</span></a>`;
-export const subHTML = (a, now) => `<a href="${esc(a.url)}">${esc(a.icon)} ${esc(a.name)}${BADGE[badgeOf(a, now)] || ''}</a>`;
+export const subHTML = (a, now, lvName) => `<a href="${esc(a.url)}">${esc(a.icon)} ${esc(a.name)}${BADGE[badgeOf(a, now)] || ''}${lvName && a.level > 1 ? `<small class="lv">${esc(lvName)}〜</small>` : ''}</a>`;
 
 // お知らせ（前回から増えたアプリ＋最近の更新）
 export function newsHTML(reg, apps, fresh, now) {
@@ -89,6 +103,7 @@ export const PORTAL_CSS = `
 .news .dt{color:var(--mut);display:inline-block;min-width:3.2em}
 .news .fresh{margin:0 0 6px;font-size:13px;background:#fff4e8;border-radius:10px;padding:8px 10px}.news .fresh a{color:var(--ink)}
 details.cat{margin-top:14px}
+.sub small.lv{flex-basis:100%;font-size:11px;color:var(--mut)}
 details.cat>summary{list-style:none;cursor:pointer;font-size:13px;color:var(--mut);font-weight:600;padding:6px 4px;display:flex;align-items:center;gap:6px}
 details.cat>summary::-webkit-details-marker{display:none}
 details.cat>summary::before{content:'▸';transition:transform .15s;display:inline-block}

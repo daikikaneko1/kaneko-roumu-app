@@ -55,7 +55,7 @@ h3{font-size:13px;color:var(--mut);margin:22px 4px 8px;font-weight:600}
   <p class="tip" id="tip">📲 <b>ホーム画面に追加</b>するとアプリのように1アイコンで開けます。iPhone：Safariで共有ボタン →「ホーム画面に追加」。Android：Chromeのメニュー →「ホーム画面に追加」。</p>
 </main>
 <script type="module">
-// 並ぶアプリと地球儀のピンは apps.json（台帳）で決まる。社長用（boss）は大きいボタン、社員用（staff）は「社内共通」に出る。
+// 並ぶアプリと地球儀のピンは apps.json（台帳）で決まる。社長だけのアプリ（一番上の level）は大きいボタン、それ以外は「管理者と共通」に出る。
 // 地球儀に出すアプリは apps.json の globe（label / place / lat / lng）を書く
 import * as P from './portal.js';
 const st = document.createElement('style'); st.textContent = P.PORTAL_CSS; document.head.appendChild(st);
@@ -63,11 +63,11 @@ const root = document.getElementById('apps');
 let PINS = [];
 try {
   const reg = await P.loadRegistry(), now = Date.now();
-  const apps = P.visibleApps(reg, 'boss');
-  const mine = apps.filter(a => a.audience === 'boss'), staff = apps.filter(a => a.audience === 'staff');
+  const top = P.maxLevel(reg), apps = P.visibleApps(reg, top);
+  const mine = apps.filter(a => a.level === top), staff = apps.filter(a => a.level < top);
   root.innerHTML = P.newsHTML(reg, apps, P.takeUnseen(apps, localStorage), now)
     + `<h3>社長用</h3><div class="tiles">${mine.map(a => P.tileHTML(a, now)).join('')}</div>`
-    + `<h3>社内共通（社員メニューと同じ）</h3><div class="sub">${staff.map(a => P.subHTML(a, now)).join('')}</div>`;
+    + `<h3>管理者と共通</h3><div class="sub">${staff.map(a => P.subHTML(a, now, P.levelName(reg, a.level))).join('')}</div>`;
   PINS = apps.filter(a => a.globe).map(a => ({ href: a.url, icon: a.icon, ...a.globe }));
 } catch (e) {
   root.innerHTML = '<p class="tip">メニューを読み込めませんでした。電波の良いところで開き直してください。</p>';

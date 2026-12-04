@@ -33,14 +33,15 @@ a.tile .ar{margin-left:auto;color:#b0b9c6;font-size:22px}
   <p class="tip" id="tip">📲 <b>ホーム画面に追加</b>するとアプリのように1アイコンで開けます。iPhone：Safariで共有ボタン →「ホーム画面に追加」。Android：Chromeのメニュー →「ホーム画面に追加」。</p>
 </main>
 <script type="module">
-// 並ぶアプリは apps.json（台帳）で決まる。ここには社員用（audience: staff）だけを出す
+// 並ぶアプリは apps.json（台帳）で決まる。ログイン（Cloudflare Access）している人はそのレベルまで、分からなければ一番下のレベルの分だけ出す
 import * as P from './portal.js';
 if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) document.getElementById('tip').hidden = true;
 const st = document.createElement('style'); st.textContent = P.PORTAL_CSS; document.head.appendChild(st);
 const root = document.getElementById('apps');
 try {
   const reg = await P.loadRegistry(), now = Date.now();
-  const apps = P.visibleApps(reg, 'staff');
+  const lv = P.levelOf(reg, await P.fetchIdentity()) ?? P.minLevel(reg);
+  const apps = P.visibleApps(reg, lv);
   root.innerHTML = P.newsHTML(reg, apps, P.takeUnseen(apps, localStorage), now) + P.treeHTML(reg, apps, now);
   P.rememberFolds(root, 'staff');
 } catch (e) {
