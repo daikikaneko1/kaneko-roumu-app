@@ -6,6 +6,7 @@ import { overlaySvg, totalsSvg, legendHtml, TRADE_COLORS } from './ver-charts.js
 import * as SC from './site-chart.js';
 import * as Y from './year-grid.js';
 import * as YJ from './yojitsu.js';
+import * as YC from './yj-chart.js';
 import CONFIG from './config.js';
 
 const $ = s => document.querySelector(s);
@@ -948,6 +949,11 @@ function vYj() {
   h += `<div class="tabs"><button data-a="yjview|act" class="${ui.yjView !== 'diff' ? 'on' : ''}">手配の人数で見る</button><button data-a="yjview|diff" class="${ui.yjView === 'diff' ? 'on' : ''}">差で見る</button></div>`;
   h += ui.yjView === 'diff' ? '<div class="legend vleg"><span><b class="vd up">+2</b> 予定より多く出た（青）</span><span><b class="vd dn">−1</b> 予定より少ない（赤）</span><span>空欄＝予定どおり</span><span>灰色＝手配表なし</span></div>'
     : '<div class="legend vleg"><span>大きい数字＝手配の人数（実績）</span><span><b class="vd up">9<small class="yjp">7</small></b> 予定より多い（小さい数字＝山積みの予定）</span><span><b class="vd dn">3<small class="yjp">5</small></b> 予定より少ない</span><span>色なし＝山積みどおり</span><span>灰色＝手配表なし</span></div>';
+  // 日ごとのグラフ（合計 または 現場をえらぶ）
+  if (ui.yjSite !== '__tot' && !c.rows.some(r => r.id === ui.yjSite)) ui.yjSite = '__tot';
+  const gRow = c.rows.find(r => r.id === ui.yjSite), gDays = gRow ? gRow.cells : c.totals.map((x, i) => x.none ? { ...x, p: c.rows.reduce((t, r) => t + r.cells[i].p, 0) } : x);
+  h += `<div class="card chartcard yjgc"><div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap"><b>日ごとのグラフ</b><select data-ch="yjsite" aria-label="グラフの現場" style="flex:1;min-width:180px"><option value="__tot">${TN}合計</option>${c.rows.map(r => `<option value="${r.id}" ${r.id === ui.yjSite ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>
+    ${YC.yjLegend(trade)}<div class="chart-scroll">${YC.yjDaySvg(gDays, { trade, avail: chartAvail() - 30, act: 'yjcell|' + (gRow ? gRow.id : '__tot'), today: today() })}</div><p class="muted small" style="margin:4px 0 0">棒＝手配の人数、線＝山積みの予定。棒が線より上＝予定より多く出た日。日をタップすると数字が出ます。</p></div>`;
   if (ui.yjInfo) h += yjInfoBox(c);
   const rows = c.rows.filter(r => ui.yjOnly === false || r.changed);
   const all = L.datesOfMonth(ym);
@@ -963,7 +969,7 @@ function vYj() {
   h += `<tr class="tot"><td class="nm">${TN}合計</td><td class="num">${L.fmt1(c.plan) || 0}</td><td class="num">${c.actual}</td><td class="num">${yjSign(c.diff)}</td><td class="num">${YJ.pct(c.ratio)}</td>${c.totals.map(x => yjCell(x, '__tot')).join('')}</tr></tbody></table></div>`;
   // 月ごとのまとめ
   const sm = YJ.monthlySummary(m => vDoc(yjBaseOf(m)) || D(), D(), yj.dispatch, trade, { ...OPT(), suggest: yj.suggest });
-  h += `<h3>月ごとのまとめ（${TN}）</h3><div class="grid-wrap"><table class="grid"><thead><tr><th class="nm">月</th><th>日数</th><th>予定</th><th>実績</th><th>差</th><th>予実比</th><th>日ごとのずれ</th></tr></thead><tbody>${sm.map(x => `<tr${x.ym === ym ? ' class="tot"' : ''}><td class="nm">${ymJP(x.ym)}</td><td class="num">${x.days}</td><td class="num">${L.yen(x.plan)}</td><td class="num">${x.actual}</td><td class="num">${yjSign(x.diff)}</td><td class="num">${YJ.pct(x.ratio)}</td><td class="num">${YJ.pct(x.err)}</td></tr>`).join('')}</tbody></table></div>`;
+  h += `<h3>月ごとのまとめ（${TN}）</h3><div class="card chartcard">${YC.yjLegend(trade).replace(/<span><i style="background:#eef0f3[^]*?<\/span>/, '')}<div class="chart-scroll">${YC.yjMonthSvg(sm, { trade, avail: chartAvail() - 30 })}</div><p class="muted small" style="margin:4px 0 0">棒＝実績の人工、横線＝予定の人工、上の％＝予実比（手配のある日だけで計算）。</p></div><div class="grid-wrap"><table class="grid"><thead><tr><th class="nm">月</th><th>日数</th><th>予定</th><th>実績</th><th>差</th><th>予実比</th><th>日ごとのずれ</th></tr></thead><tbody>${sm.map(x => `<tr${x.ym === ym ? ' class="tot"' : ''}><td class="nm">${ymJP(x.ym)}</td><td class="num">${x.days}</td><td class="num">${L.yen(x.plan)}</td><td class="num">${x.actual}</td><td class="num">${yjSign(x.diff)}</td><td class="num">${YJ.pct(x.ratio)}</td><td class="num">${YJ.pct(x.err)}</td></tr>`).join('')}</tbody></table></div>`;
   h += '<p class="muted small">予実比＝実績÷予定（100%に近いほど山積みどおり）。日ごとのずれ＝日ごとの差（多い・少ない）を足した量÷予定（0%に近いほど正確）。人数は手配表に載った人数（自社＋協力業者）。</p>';
   h += `<p class="muted small">${yj.portalAt ? `ポータル手配表の写し ${new Date(yj.portalAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 時点／` : ''}手配表の読み込み ${new Date(yj.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} <button data-a="yjreload">読み直す</button></p>`;
   return h + yjMapHtml();
@@ -992,6 +998,7 @@ function yjMapHtml() {
 }
 handlers.yjmon = ym => { if (ym) { ui.yjYm = ym; ui.yjInfo = null; render(); } };
 handlers.yjbase = b => { ui.yjBase = b; render(); };
+handlers.yjsite = v => { ui.yjSite = v; ui.yjInfo = null; render(); };
 handlers.yjview = v => { ui.yjView = v; render(); };
 handlers.yjonly = () => { ui.yjOnly = ui.yjOnly === false; render(); };
 handlers.yjreload = () => { yj.dispatch = null; yj.err = ''; yjLoad(true); render(); };
