@@ -919,11 +919,15 @@ async function yjLoad(force = false) {
   yj.loading = false; if (location.hash.startsWith('#yj')) { ui.keepScroll = true; render(); }
 }
 const yjBaseOf = ym => (ui.yjBase === 'month' && vs.list && vs.list.includes(ym) ? ym : V.CURRENT);
-const yjCell = (c, id) => c.none ? '<td class="yjn"></td>'
-  : `<td class="vd ${c.d > 0.005 ? 'up' : c.d < -0.005 ? 'dn' : ''}" data-a="yjcell|${id}|${c.date}" title="予定 ${L.fmt1(c.p) || 0}人 → 実績 ${c.a}人">${V.fmtDiff(c.d)}</td>`;
+const yjCell = (c, id) => {
+  if (c.none) return '<td class="yjn"></td>';
+  const cls = c.d > 0.005 ? 'up' : c.d < -0.005 ? 'dn' : '', act = ui.yjView !== 'diff';
+  const body = act ? (c.a || c.p ? `${c.a}${cls ? `<small class="yjp">${Number.isInteger(c.p) ? c.p : L.fmt1(c.p) || 0}</small>` : ''}` : '') : V.fmtDiff(c.d);
+  return `<td class="vd ${cls}${act ? ' yja' : ''}" data-a="yjcell|${id}|${c.date}" title="予定 ${L.fmt1(c.p) || 0}人 → 実績 ${c.a}人">${body}</td>`;
+};
 const yjSign = v => (Math.abs(v) < 0.05 ? '±0' : (v > 0 ? '+' : '−') + L.fmt1(Math.abs(v)));
 function vYj() {
-  let h = `<h2>予実（山積み vs 手配表）</h2><p class="muted small" style="margin:0 0 6px">ポータルの手配表（確定）に出た人数＝実績と、山積みの予定を、現場×日で比べます。数字は「実績−予定」（人）。手配表の取り込みがある日だけ比べます。</p>`;
+  let h = `<h2>予実（山積み vs 手配表）</h2><p class="muted small" style="margin:0 0 6px">ポータルの手配表（確定）に出た人数＝実績と、山積みの予定を、現場×日で比べます。山積みは変えずに、手配の結果を並べて見るだけです。手配表の取り込みがある日だけ比べます。</p>`;
   if (!yj.dispatch) { yjLoad(); return h + (yj.err ? `<p class="card warn">${esc(yj.err)}</p><button class="wide" data-a="yjreload">もう一度読み込む</button>` : '<p class="center muted">手配表を読み込み中…</p>'); }
   if (!vs.list && !vs.err) vLoadList();
   const months = YJ.dispatchMonths(yj.dispatch);
@@ -941,7 +945,9 @@ function vYj() {
     <div class="kv2"><span>予定 <b>${L.yen(c.plan)}</b>人工</span><span>実績 <b>${L.yen(c.actual)}</b>人工</span><span>差 <b class="${c.diff > 0.5 ? 'tup' : c.diff < -0.5 ? 'tdn' : ''}">${yjSign(c.diff)}</b></span></div>
     <div class="kv2"><span>予実比 <b class="${rc}">${YJ.pct(c.ratio)}</b></span><span>日ごとのずれ <b>${YJ.pct(c.err)}</b><small>（日ごとの差の合計÷予定）</small></span></div>
     ${c.unmatchedN ? `<p class="warn small" style="margin:4px 0 0">⚠ 山積みの現場に紐付いていない手配が ${c.unmatchedN}人工（${c.unmatched.length}現場）あります。下の「現場の紐付け」で選んでください。</p>` : ''}</div>`;
-  h += '<div class="legend vleg"><span><b class="vd up">+2</b> 予定より多く出た（青）</span><span><b class="vd dn">−1</b> 予定より少ない（赤）</span><span>空欄＝予定どおり</span><span>灰色＝手配表なし</span></div>';
+  h += `<div class="tabs"><button data-a="yjview|act" class="${ui.yjView !== 'diff' ? 'on' : ''}">手配の人数で見る</button><button data-a="yjview|diff" class="${ui.yjView === 'diff' ? 'on' : ''}">差で見る</button></div>`;
+  h += ui.yjView === 'diff' ? '<div class="legend vleg"><span><b class="vd up">+2</b> 予定より多く出た（青）</span><span><b class="vd dn">−1</b> 予定より少ない（赤）</span><span>空欄＝予定どおり</span><span>灰色＝手配表なし</span></div>'
+    : '<div class="legend vleg"><span>大きい数字＝手配の人数（実績）</span><span><b class="vd up">9<small class="yjp">7</small></b> 予定より多い（小さい数字＝山積みの予定）</span><span><b class="vd dn">3<small class="yjp">5</small></b> 予定より少ない</span><span>色なし＝山積みどおり</span><span>灰色＝手配表なし</span></div>';
   if (ui.yjInfo) h += yjInfoBox(c);
   const rows = c.rows.filter(r => ui.yjOnly === false || r.changed);
   const all = L.datesOfMonth(ym);
@@ -986,6 +992,7 @@ function yjMapHtml() {
 }
 handlers.yjmon = ym => { if (ym) { ui.yjYm = ym; ui.yjInfo = null; render(); } };
 handlers.yjbase = b => { ui.yjBase = b; render(); };
+handlers.yjview = v => { ui.yjView = v; render(); };
 handlers.yjonly = () => { ui.yjOnly = ui.yjOnly === false; render(); };
 handlers.yjreload = () => { yj.dispatch = null; yj.err = ''; yjLoad(true); render(); };
 handlers.yjcell = (id, date) => { ui.yjInfo = id ? [id, date] : null; render(); };
