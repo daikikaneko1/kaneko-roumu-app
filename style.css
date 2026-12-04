@@ -347,3 +347,4 @@ table.grid.yjt tr.yjcat td{background:#f3f5f8;font-weight:700;font-size:13px;col
 .card.vsum b.good{color:#2e7d32}.card.vsum b.bad{color:#c62828}
 .yjmap{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0}
 .yjmap>div{flex:1 1 220px}.yjmap select{flex:1 1 200px;max-width:100%}
+table.grid.yjt td.yja{line-height:1.05}table.grid.yjt td.yja small.yjp,.vleg small.yjp{display:block;font-size:10px;font-weight:400;opacity:.75}
