@@ -16,7 +16,7 @@
       "globe": { "label": "労務稼働予定", "place": "ドイツ", "lat": 52.52, "lng": 13.40 } },
     { "id": "yojitsu", "name": "予実（山積み vs 手配表）", "icon": "📏", "color": "#fdf1e6", "desc": "予定と実際に出た人数の差・精度", "url": "./#yj", "category": "people", "level": 2, "added": "2026-12-04", "updated": "2026-12-04" },
     { "id": "meibo", "name": "作業員名簿", "icon": "👷", "color": "#eef6ea", "desc": "資格・手配をカードで確認", "url": "meibo.html", "category": "people", "level": 2, "added": "2026-12-02", "updated": "2026-12-04" },
-    { "id": "dekidaka", "name": "出来高管理", "icon": "📈", "color": "#fff2e3", "desc": "請書・請求・人工の入力と集計", "url": "dekidaka.html", "category": "people", "level": 1, "added": "2026-11-11", "updated": "2026-11-11",
+    { "id": "dekidaka", "name": "出来高管理", "icon": "📈", "color": "#fff2e3", "desc": "請書・請求・人工の入力と集計", "url": "dekidaka.html", "category": "people", "level": 3, "added": "2026-11-11", "updated": "2026-11-11",
       "globe": { "label": "出来高管理", "place": "オーストラリア", "lat": -33.87, "lng": 151.21 } },
     { "id": "tejun", "name": "作業手順書メーカー", "icon": "📋", "color": "#fff6d6", "desc": "工程を選んで手順書をExcelで出力", "url": "tejun.html", "category": "safety", "level": 1, "added": "2026-12-03", "updated": "2026-12-03" },
     { "id": "ashiba", "name": "足場すき間チェッカー", "icon": "📐", "color": "#eef1f5", "desc": "すき間・幅の確認", "url": "ashiba.html", "category": "safety", "level": 1, "added": "2026-12-02", "updated": "2026-12-02",
