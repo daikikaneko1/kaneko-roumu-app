@@ -24,10 +24,10 @@ test('apps.json：必須項目・ID重複・カテゴリ・日付・ファイル
   for (const n of reg.news || []) { assert.match(n.date, DATE); assert.ok(ids.has(n.app), `お知らせの app ${n.app} が apps にない`); }
 });
 
-test('レベルごとの出し分け：一番下には社長だけのアプリを出さない', () => {
-  const low = P.visibleApps(reg, P.minLevel(reg)), top = P.maxLevel(reg);
+test('レベルごとの出し分け：社長未満には社長だけのアプリを出さない', () => {
+  const top = P.maxLevel(reg), low = P.visibleApps(reg, top - 1);
   assert.ok(low.length > 0);
-  assert.ok(low.every(a => a.level === P.minLevel(reg)));
+  assert.ok(low.every(a => a.level < top));
   assert.ok(!low.some(a => a.id === 'keihi'));
   assert.equal(P.visibleApps(reg, top).length, reg.apps.length);
   const now = Date.parse('2026-12-04T09:00:00+09:00');
