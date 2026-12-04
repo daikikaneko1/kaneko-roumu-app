@@ -340,3 +340,11 @@ table.ygrid tr.yrow th.nm{cursor:pointer;text-overflow:ellipsis}
 /* 5カ年山積表：今月の列（1カ年の「今日」と同じ赤） */
 table.grid.g5 .now{border-left:2px solid #e5383b}table.grid.g5 tbody td.now:not(.e):not(.d){background-color:#fff6f6}table.grid.g5 thead th.now b{display:inline-block;padding:0 6px;line-height:20px;border-radius:10px;background:#e5383b;color:#fff}
 .ymsel select{flex:1;min-width:0;font-size:16px;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:#fff}
+/* 予実（山積み vs 手配表） */
+table.grid.yjt td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 6px}
+table.grid.yjt td.yjn{background:#eef0f3}
+table.grid.yjt tr.yjcat td{background:#f3f5f8;font-weight:700;font-size:13px;color:#555}
+.card.vsum b.good{color:#2e7d32}.card.vsum b.bad{color:#c62828}
+.yjmap{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0}
+.yjmap>div{flex:1 1 220px}.yjmap select{flex:1 1 200px;max-width:100%}
+table.grid.yjt td.yja{line-height:1.05}table.grid.yjt td.yja small.yjp,.vleg small.yjp{display:block;font-size:10px;font-weight:400;opacity:.75}
