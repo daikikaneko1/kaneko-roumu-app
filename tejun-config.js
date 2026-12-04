@@ -7,5 +7,5 @@ export default {
   repo: 'kaneko-tejun-data',
   branch: 'main',
   path: 'data/tejun/master.json',
-  encToken: null,
+  encToken: {"v":1,"kdf":"PBKDF2-SHA256","iter":600000,"salt":"8gpnzds82TcZ+dFf4TLhcA==","iv":"bdrxVnB8//NoahgS","ct":"8YRVMfj0pUorT6Ayi2NZjwFkOM9ie9Nimj/iaH0f/oj+MHRxpoU8/UqvN3hWj0SCQY1laC2BAQicfIyjpQF+L1BXcDgZhdvJ0rGEW6AgSs+GiLzSBsRwoBrgTR2AH0H6VuzcMX4hAgKUSXelFw=="},
 };
