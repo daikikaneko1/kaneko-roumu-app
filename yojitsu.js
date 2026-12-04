@@ -1,6 +1,7 @@
 // 予実（予定＝山積み、実績＝ポータル手配表）の比較。画面に依存しない計算だけ。
 // 手配表は名簿データ（data/meibo/meibo.json）の dispatch：{ 'YYYY-MM-DD': { sites: [{ name, dept, sub, ids: [作業員id…], leader }] } }
-// sub は「鳶工」「土工」。人数＝ids の数（自社＋協力業者）。
+// sub は「鳶工」「土工」。人数＝n（ポータル手配表から読み取った昼＋夜）、無ければ ids の数（自社＋協力業者）。
+// ポータル手配表の写し（data/dispatch/portal.json：{ days: { 日付: { sites: [{ dept, name, code, sub, n }] } } }）は名簿の dispatch と同じ形で扱う。
 import * as L from './logic.js';
 
 export const IGNORE = '-'; // 紐付けで「比べない（山積みに無い現場）」
@@ -9,6 +10,13 @@ export function normName(s) {
 }
 export function tradeOfSub(sub) { const s = String(sub || ''); return /鳶|とび|トビ/.test(s) ? 'tobi' : /土/.test(s) ? 'doko' : null; }
 export const keyOf = (name, trade) => `${trade}|${name}`;
+export const countOf = st => (Number.isFinite(Number(st.n)) && st.n !== '' && st.n != null ? Number(st.n) : (st.ids || []).length);
+// 手配の元を1つにまとめる：ポータルの写しがある日はそれ、無い日は名簿の dispatch
+export function mergeDispatch(portalDays, meiboDispatch) {
+  const o = { ...(meiboDispatch || {}) };
+  for (const [d, v] of Object.entries(portalDays || {})) if (v && Array.isArray(v.sites)) o[d] = v;
+  return o;
+}
 
 // 手配の日付（YYYY-MM-DD、sites のあるものだけ）
 export function dispatchDates(dispatch) {
@@ -19,8 +27,8 @@ export function dispatchSites(dispatch) {
   const o = {};
   for (const d of dispatchDates(dispatch)) for (const st of dispatch[d].sites) {
     const trade = tradeOfSub(st.sub); if (!trade) continue;
-    const k = keyOf(st.name, trade), n = (st.ids || []).length;
-    const x = o[k] || (o[k] = { key: k, name: String(st.name || ''), trade, dept: st.dept || '', days: 0, people: 0, first: d, last: d });
+    const k = keyOf(st.name, trade), n = countOf(st);
+    const x = o[k] || (o[k] = { key: k, name: String(st.name || ''), trade, dept: st.dept || '', code: st.code || '', days: 0, people: 0, first: d, last: d });
     x.days++; x.people += n; x.last = d;
   }
   return Object.values(o).sort((a, b) => b.people - a.people || a.name.localeCompare(b.name, 'ja'));
@@ -35,13 +43,15 @@ export function autoMatch(ds, sites) {
   return inc.length === 1 ? inc[0] : null;
 }
 // 手配の現場キー → { siteId | IGNORE | null, how: 'manual'|'auto'|'none' }
-export function resolveMap(doc, dispatch) {
-  const manual = (doc.settings && doc.settings.dispatchMap) || {}, out = {};
+// suggest＝ポータルの写しに付けた紐付けの案（手で選んだものが優先）
+export function resolveMap(doc, dispatch, suggest = {}) {
+  const manual = { ...(suggest || {}), ...((doc.settings && doc.settings.dispatchMap) || {}) }, out = {};
   for (const ds of dispatchSites(dispatch)) {
     const m = manual[ds.key];
-    if (m === IGNORE) out[ds.key] = { id: IGNORE, how: 'manual' };
-    else if (m && doc.sites.some(s => s.id === m)) out[ds.key] = { id: m, how: 'manual' };
-    else { const a = autoMatch(ds, doc.sites); out[ds.key] = a ? { id: a.id, how: 'auto' } : { id: null, how: 'none' }; }
+    const how = suggest && suggest[ds.key] === m && !((doc.settings && doc.settings.dispatchMap) || {})[ds.key] ? 'suggest' : 'manual';
+    if (m === IGNORE) out[ds.key] = { id: IGNORE, how };
+    else if (m && doc.sites.some(s => s.id === m)) out[ds.key] = { id: m, how };
+    else { const a = autoMatch(ds, doc.sites); out[ds.key] = a ? { id: a.id, how: 'auto' } : ds.code === '外' ? { id: IGNORE, how: 'auto' } : { id: null, how: 'none' }; }
   }
   return out;
 }
@@ -56,13 +66,13 @@ export function planOn(doc, site, date) {
 
 // 1か月の予実。dates＝手配のある日（その月）。trade＝doko/tobi
 export function compareMonth(planDoc, mapDoc, dispatch, ym, trade, opt = {}) {
-  const map = resolveMap(mapDoc, dispatch);
+  const map = resolveMap(mapDoc, dispatch, opt.suggest);
   const dates = dispatchDates(dispatch).filter(d => d.startsWith(ym)), has = new Set(dates);
   const all = L.datesOfMonth(ym);
   const act = {}, unmatched = {};
   for (const d of dates) for (const st of dispatch[d].sites) {
     const t = tradeOfSub(st.sub); if (t !== trade) continue;
-    const k = keyOf(st.name, t), m = map[k], n = (st.ids || []).length;
+    const k = keyOf(st.name, t), m = map[k], n = countOf(st);
     if (!m || m.id === IGNORE) continue;
     if (!m.id) { const u = unmatched[k] || (unmatched[k] = { key: k, name: st.name, n: 0, days: 0 }); u.n += n; u.days++; continue; }
     (act[m.id] || (act[m.id] = {}))[d] = ((act[m.id] || {})[d] || 0) + n;

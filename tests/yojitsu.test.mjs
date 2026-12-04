@@ -42,3 +42,14 @@ test('手で紐付け・比べない', () => {
   d.settings.dispatchMap = { 'doko|応援C': 'a' };
   assert.equal(YJ.compareMonth(d, d, dispatch, '2026-11', 'doko').rows.find(x => x.id === 'a').actual, 7);
 });
+
+test('ポータルの写し（n）・「外」は自動で比べない・名簿より優先', () => {
+  L.setToday('2026-11-20');
+  const portal = { '2026-11-02': { sites: [{ name: '新宿A計画', code: '3', sub: '土工', n: 9 }, { name: '講習関係', code: '外', sub: '土工', n: 2 }] } };
+  const dp = YJ.mergeDispatch(portal, dispatch);
+  assert.equal(YJ.resolveMap(doc(), dp)['doko|講習関係'].id, YJ.IGNORE);
+  const c = YJ.compareMonth(doc(), doc(), dp, '2026-11', 'doko');
+  const r = c.rows.find(x => x.id === 'a');
+  assert.equal(r.actual, 9 + 2); // 11/2＝ポータル 9、11/4＝名簿 2
+  assert.equal(c.unmatchedN, 0);
+});

@@ -909,7 +909,11 @@ async function yjLoad(force = false) {
   if (yj.loading || (yj.dispatch && !force)) return; yj.loading = true; yj.err = '';
   try {
     if (sync.demo) yj.dispatch = YJ.demoDispatch(D(), today());
-    else { const { doc } = await new GitHubStore({ ...CONFIG, token: yj.token, path: 'data/meibo/meibo.json' }).load(); yj.dispatch = (doc && doc.dispatch) || {}; }
+    else {
+      const get = path => new GitHubStore({ ...CONFIG, token: yj.token, path }).load().then(r => r.doc, e => { if (e.auth) throw e; return null; });
+      const [meibo, portal] = await Promise.all([get('data/meibo/meibo.json'), get('data/dispatch/portal.json')]);
+      yj.dispatch = YJ.mergeDispatch(portal && portal.days, meibo && meibo.dispatch); yj.portalAt = portal && portal.updatedAt; yj.suggest = (portal && portal.suggestMap) || {};
+    }
     yj.at = Date.now();
   } catch (e) { yj.err = e.auth ? 'データの鍵が使えません' : '手配表（名簿データ）を読めませんでした（電波の良い所でもう一度）。' + (e.message || ''); }
   yj.loading = false; if (location.hash.startsWith('#yj')) { ui.keepScroll = true; render(); }
@@ -928,7 +932,7 @@ function vYj() {
   const ym = ui.yjYm, base = yjBaseOf(ym);
   if (base !== V.CURRENT && !vs.cache[base]) { vLoad([base]); return h + '<p class="center muted">版を読み込み中…</p>'; }
   const planDoc = vDoc(base), trade = ui.trade, TN = L.TRADES[trade];
-  const c = YJ.compareMonth(planDoc, D(), yj.dispatch, ym, trade, OPT());
+  const c = YJ.compareMonth(planDoc, D(), yj.dispatch, ym, trade, { ...OPT(), suggest: yj.suggest });
   const hasVer = vs.list && vs.list.includes(ym);
   h += tradeTabs() + monthNav(ym, 'yjmon', months);
   h += `<div class="tabs"><button data-a="yjbase|now" class="${ui.yjBase !== 'month' ? 'on' : ''}">予定＝今の山積み</button><button data-a="yjbase|month" class="${ui.yjBase === 'month' ? 'on' : ''}" ${hasVer ? '' : 'disabled'}>予定＝${L.parseYm(ym).m}月1日の版${hasVer ? '' : '<br><small>版なし</small>'}</button></div>`;
@@ -952,10 +956,10 @@ function vYj() {
   }
   h += `<tr class="tot"><td class="nm">${TN}合計</td><td class="num">${L.fmt1(c.plan) || 0}</td><td class="num">${c.actual}</td><td class="num">${yjSign(c.diff)}</td><td class="num">${YJ.pct(c.ratio)}</td>${c.totals.map(x => yjCell(x, '__tot')).join('')}</tr></tbody></table></div>`;
   // 月ごとのまとめ
-  const sm = YJ.monthlySummary(m => vDoc(yjBaseOf(m)) || D(), D(), yj.dispatch, trade, OPT());
+  const sm = YJ.monthlySummary(m => vDoc(yjBaseOf(m)) || D(), D(), yj.dispatch, trade, { ...OPT(), suggest: yj.suggest });
   h += `<h3>月ごとのまとめ（${TN}）</h3><div class="grid-wrap"><table class="grid"><thead><tr><th class="nm">月</th><th>日数</th><th>予定</th><th>実績</th><th>差</th><th>予実比</th><th>日ごとのずれ</th></tr></thead><tbody>${sm.map(x => `<tr${x.ym === ym ? ' class="tot"' : ''}><td class="nm">${ymJP(x.ym)}</td><td class="num">${x.days}</td><td class="num">${L.yen(x.plan)}</td><td class="num">${x.actual}</td><td class="num">${yjSign(x.diff)}</td><td class="num">${YJ.pct(x.ratio)}</td><td class="num">${YJ.pct(x.err)}</td></tr>`).join('')}</tbody></table></div>`;
   h += '<p class="muted small">予実比＝実績÷予定（100%に近いほど山積みどおり）。日ごとのずれ＝日ごとの差（多い・少ない）を足した量÷予定（0%に近いほど正確）。人数は手配表に載った人数（自社＋協力業者）。</p>';
-  h += `<p class="muted small">手配表の読み込み ${new Date(yj.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} <button data-a="yjreload">読み直す</button></p>`;
+  h += `<p class="muted small">${yj.portalAt ? `ポータル手配表の写し ${new Date(yj.portalAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 時点／` : ''}手配表の読み込み ${new Date(yj.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} <button data-a="yjreload">読み直す</button></p>`;
   return h + yjMapHtml();
 }
 function yjInfoBox(c) {
@@ -966,7 +970,7 @@ function yjInfoBox(c) {
 }
 // 手配表の現場名 → 山積みの現場（自動で同じ名前を探し、違うときだけ手で選ぶ）
 function yjMapHtml() {
-  const doc = D(), ds = YJ.dispatchSites(yj.dispatch || {}).filter(x => x.trade === ui.trade), map = YJ.resolveMap(doc, yj.dispatch || {});
+  const doc = D(), ds = YJ.dispatchSites(yj.dispatch || {}).filter(x => x.trade === ui.trade), map = YJ.resolveMap(doc, yj.dispatch || {}, yj.suggest);
   if (!ds.length) return '';
   const sites = doc.sites.filter(s => s.trade === ui.trade).slice().sort((a, b) => (L.isDone(a) - L.isDone(b)) || a.name.localeCompare(b.name, 'ja'));
   const none = ds.filter(x => !map[x.key].id).length;
@@ -976,7 +980,7 @@ function yjMapHtml() {
     const m = map[x.key], k = encodeURIComponent(x.key);
     const opts = [`<option value="${k}|" ${!m.id ? 'selected' : ''}>（未設定）</option>`, `<option value="${k}|${YJ.IGNORE}" ${m.id === YJ.IGNORE ? 'selected' : ''}>比べない</option>`]
       .concat(sites.map(s => `<option value="${k}|${s.id}" ${m.id === s.id ? 'selected' : ''}>${esc(s.name)}${L.isDone(s) ? '（竣工）' : ''}</option>`)).join('');
-    h += `<div class="yjmap"><div><b>${esc(x.name)}</b> <small class="muted">${esc(x.dept)}・${x.days}日・${x.people}人工${m.how === 'auto' ? '・自動' : ''}</small></div><select data-ch="yjmap" aria-label="${esc(x.name)}の山積みの現場">${opts}</select></div>`;
+    h += `<div class="yjmap"><div><b>${esc(x.name)}</b> <small class="muted">${esc(x.dept)}${x.code ? '・' + esc(x.code) : ''}・${x.days}日・${x.people}人工${m.how === 'auto' ? '・自動' : m.how === 'suggest' ? '・案' : ''}</small></div><select data-ch="yjmap" aria-label="${esc(x.name)}の山積みの現場">${opts}</select></div>`;
   }
   return h + '</details>';
 }
