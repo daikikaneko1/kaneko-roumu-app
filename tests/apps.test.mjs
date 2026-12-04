@@ -17,7 +17,7 @@ test('apps.json：必須項目・ID重複・カテゴリ・日付・ファイル
     assert.ok(['staff', 'boss'].includes(a.audience), `${a.id}：audience は staff か boss`);
     assert.match(a.added, DATE); assert.match(a.updated, DATE);
     assert.ok(a.updated >= a.added, `${a.id}：updated が added より前`);
-    const file = a.url === './' ? 'index.html' : a.url.split(/[?#]/)[0];
+    const path = a.url.split(/[?#]/)[0], file = path === './' || path === '' ? 'index.html' : path;
     if (!/^https?:/.test(a.url)) assert.ok(fs.existsSync(new URL(file, root)), `${a.id}：${file} が無い`);
     if (a.globe) for (const k of ['label', 'place', 'lat', 'lng']) assert.ok(a.globe[k] != null, `${a.id}：globe.${k} がない`);
   }

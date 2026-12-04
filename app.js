@@ -5,6 +5,7 @@ import * as V from './versions.js';
 import { overlaySvg, totalsSvg, legendHtml, TRADE_COLORS } from './ver-charts.js';
 import * as SC from './site-chart.js';
 import * as Y from './year-grid.js';
+import * as YJ from './yojitsu.js';
 import CONFIG from './config.js';
 
 const $ = s => document.querySelector(s);
@@ -35,7 +36,7 @@ async function boot() {
   if (!pass) return loginScreen();
   const token = await decryptSecret(CONFIG.encToken, pass);
   if (!token) { localStorage.removeItem(KEY.pass); return loginScreen('合言葉が違うか、変更されました。もう一度入れてください。'); }
-  vs.src = new GitHubVersions({ ...CONFIG, token });
+  yj.token = token; vs.src = new GitHubVersions({ ...CONFIG, token });
   start(new GitHubStore({ ...CONFIG, token }));
 }
 function fatal(msg) { $('#main').innerHTML = `<div class="card login"><h2>労務稼働予定</h2><p>${esc(msg)}</p></div>`; }
@@ -51,7 +52,7 @@ function loginScreen(err = '') {
     $('#msg').textContent = '確認中…';
     const token = await decryptSecret(CONFIG.encToken, p);
     if (!token) { $('#msg').textContent = '合言葉が違います'; return; }
-    localStorage.setItem(KEY.pass, p); vs.src = new GitHubVersions({ ...CONFIG, token }); start(new GitHubStore({ ...CONFIG, token }));
+    localStorage.setItem(KEY.pass, p); yj.token = token; vs.src = new GitHubVersions({ ...CONFIG, token }); start(new GitHubStore({ ...CONFIG, token }));
   };
   $('#go').onclick = go; $('#pass').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
@@ -98,8 +99,8 @@ const site = id => D().sites.find(s => s.id === id);
 function render() {
   if (!sync) return;
   const [r, a, b] = location.hash.slice(1).split('/').map(decodeURIComponent);
-  document.querySelectorAll('#nav a').forEach(x => x.classList.toggle('on', x.dataset.nav === ({ site: 'list', edit: 'list', day: 'list' }[r] || r)));
-  const f = { list: vList, site: () => vSite(a), edit: () => vEdit(a), day: () => vDay(a, b), grid: vGrid, year: vYear, sum: vSum, ver: vVer, cal: vCal, settings: vSettings }[r] || vList;
+  document.querySelectorAll('#nav a').forEach(x => x.classList.toggle('on', x.dataset.nav === ({ site: 'list', edit: 'list', day: 'list', yj: 'sum' }[r] || r)));
+  const f = { list: vList, site: () => vSite(a), edit: () => vEdit(a), day: () => vDay(a, b), grid: vGrid, year: vYear, sum: vSum, ver: vVer, yj: vYj, cal: vCal, settings: vSettings }[r] || vList;
   const y = window.scrollY; const html = f();
   if (html != null) { $('#main').innerHTML = html; bind(); }
   if (ui.keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
@@ -574,7 +575,7 @@ handlers.period = p => { localStorage.setItem(KEY.period, p); render(); };
 handlers.pstart = fy => { localStorage.setItem(KEY.pstart, fy); render(); };
 function vSum() {
   const doc = D(); const s = doc.settings, sel = selGroups();
-  let h = `<h2>集計</h2><div class="tabs"><button data-a="smode|month" class="${ui.sumMode === 'month' ? 'on' : ''}">月ごと（通期）</button><button data-a="smode|day" class="${ui.sumMode === 'day' ? 'on' : ''}">日ごと</button></div>
+  let h = `<h2>集計</h2><button class="wide" data-a="go|yj">📏 予実を見る（山積みの予定 vs 手配表の実績）</button><div class="tabs"><button data-a="smode|month" class="${ui.sumMode === 'month' ? 'on' : ''}">月ごと（通期）</button><button data-a="smode|day" class="${ui.sumMode === 'day' ? 'on' : ''}">日ごと</button></div>
     <p class="muted small" style="margin:4px 0">見たい組をチェック（この端末に記憶）</p>${groupPicker()}${doneToggle()}`;
   if (!sel.length) return h + '<p class="card center">上のチェックを1つ以上オンにしてください</p>';
   if (ui.sumMode === 'month') {
@@ -752,13 +753,13 @@ async function autoVersion(base, sha) {
 async function vLoadList() {
   if (vs.loading.has('list')) return; vs.loading.add('list');
   try { vs.list = V.versionsFromListing(await vs.src.list()); vs.err = ''; } catch (e) { vs.err = e.auth ? 'データの鍵が使えません' : '版の一覧を読めませんでした（電波の良い所でもう一度）'; }
-  vs.loading.delete('list'); if (location.hash.startsWith('#ver')) render();
+  vs.loading.delete('list'); if (location.hash.startsWith('#ver') || location.hash.startsWith('#yj')) render();
 }
 async function vLoad(keys) {
   const need = keys.filter(k => k !== V.CURRENT && !vs.cache[k] && !vs.loading.has(k) && !vs.failed.has(k)); if (!need.length) return;
   need.forEach(k => vs.loading.add(k));
   await Promise.all(need.map(async k => { try { vs.cache[k] = await vs.src.get(k); } catch { vs.failed.add(k); vs.err = `${vKeyLabel(k)}を読めませんでした（電波の良い所でもう一度）`; } vs.loading.delete(k); }));
-  if (location.hash.startsWith('#ver')) { ui.keepScroll = true; render(); }
+  if (location.hash.startsWith('#ver') || location.hash.startsWith('#yj')) { ui.keepScroll = true; render(); }
 }
 // 版の数字（現場×月）。現在＝今のデータ（未保存の変更も含む）
 function vMat(k) {
@@ -900,5 +901,99 @@ function numberSheet({ title, value, step = 1, decimals = false, info = '', togg
   inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#nso').click(); } if (e.key === 'Escape') close(); };
   setTimeout(() => { inp.focus(); inp.select(); }, 0);
 }
+
+// ---------- 予実（山積みの予定 vs ポータル手配表の実績） ----------
+// 手配表は名簿データ（data/meibo/meibo.json の dispatch）を読むだけ。現場名の紐付けだけ roumu.json の settings.dispatchMap に保存
+const yj = { token: null, dispatch: null, err: '', loading: false, at: 0 };
+async function yjLoad(force = false) {
+  if (yj.loading || (yj.dispatch && !force)) return; yj.loading = true; yj.err = '';
+  try {
+    if (sync.demo) yj.dispatch = YJ.demoDispatch(D(), today());
+    else {
+      const get = path => new GitHubStore({ ...CONFIG, token: yj.token, path }).load().then(r => r.doc, e => { if (e.auth) throw e; return null; });
+      const [meibo, portal] = await Promise.all([get('data/meibo/meibo.json'), get('data/dispatch/portal.json')]);
+      yj.dispatch = YJ.mergeDispatch(portal && portal.days, meibo && meibo.dispatch); yj.portalAt = portal && portal.updatedAt; yj.suggest = (portal && portal.suggestMap) || {};
+    }
+    yj.at = Date.now();
+  } catch (e) { yj.err = e.auth ? 'データの鍵が使えません' : '手配表（名簿データ）を読めませんでした（電波の良い所でもう一度）。' + (e.message || ''); }
+  yj.loading = false; if (location.hash.startsWith('#yj')) { ui.keepScroll = true; render(); }
+}
+const yjBaseOf = ym => (ui.yjBase === 'month' && vs.list && vs.list.includes(ym) ? ym : V.CURRENT);
+const yjCell = (c, id) => c.none ? '<td class="yjn"></td>'
+  : `<td class="vd ${c.d > 0.005 ? 'up' : c.d < -0.005 ? 'dn' : ''}" data-a="yjcell|${id}|${c.date}" title="予定 ${L.fmt1(c.p) || 0}人 → 実績 ${c.a}人">${V.fmtDiff(c.d)}</td>`;
+const yjSign = v => (Math.abs(v) < 0.05 ? '±0' : (v > 0 ? '+' : '−') + L.fmt1(Math.abs(v)));
+function vYj() {
+  let h = `<h2>予実（山積み vs 手配表）</h2><p class="muted small" style="margin:0 0 6px">ポータルの手配表（確定）に出た人数＝実績と、山積みの予定を、現場×日で比べます。数字は「実績−予定」（人）。手配表の取り込みがある日だけ比べます。</p>`;
+  if (!yj.dispatch) { yjLoad(); return h + (yj.err ? `<p class="card warn">${esc(yj.err)}</p><button class="wide" data-a="yjreload">もう一度読み込む</button>` : '<p class="center muted">手配表を読み込み中…</p>'); }
+  if (!vs.list && !vs.err) vLoadList();
+  const months = YJ.dispatchMonths(yj.dispatch);
+  if (!months.length) return h + '<p class="card">まだ手配表が取り込まれていません。名簿データ（手配表）に日付ごとの手配が入ると、ここで比べられます。</p>' + yjMapHtml();
+  if (!months.includes(ui.yjYm)) ui.yjYm = months.includes(curYm()) ? curYm() : months[months.length - 1];
+  const ym = ui.yjYm, base = yjBaseOf(ym);
+  if (base !== V.CURRENT && !vs.cache[base]) { vLoad([base]); return h + '<p class="center muted">版を読み込み中…</p>'; }
+  const planDoc = vDoc(base), trade = ui.trade, TN = L.TRADES[trade];
+  const c = YJ.compareMonth(planDoc, D(), yj.dispatch, ym, trade, { ...OPT(), suggest: yj.suggest });
+  const hasVer = vs.list && vs.list.includes(ym);
+  h += tradeTabs() + monthNav(ym, 'yjmon', months);
+  h += `<div class="tabs"><button data-a="yjbase|now" class="${ui.yjBase !== 'month' ? 'on' : ''}">予定＝今の山積み</button><button data-a="yjbase|month" class="${ui.yjBase === 'month' ? 'on' : ''}" ${hasVer ? '' : 'disabled'}>予定＝${L.parseYm(ym).m}月1日の版${hasVer ? '' : '<br><small>版なし</small>'}</button></div>`;
+  const rc = c.ratio == null ? '' : Math.abs(c.ratio - 1) <= 0.1 ? 'good' : 'bad';
+  h += `<div class="card vsum"><b>${ymJP(ym)}・${TN}</b>（手配のある日 ${c.dates.length}日／予定＝${base === V.CURRENT ? '今の山積み' : vKeyLabel(base)}）
+    <div class="kv2"><span>予定 <b>${L.yen(c.plan)}</b>人工</span><span>実績 <b>${L.yen(c.actual)}</b>人工</span><span>差 <b class="${c.diff > 0.5 ? 'tup' : c.diff < -0.5 ? 'tdn' : ''}">${yjSign(c.diff)}</b></span></div>
+    <div class="kv2"><span>予実比 <b class="${rc}">${YJ.pct(c.ratio)}</b></span><span>日ごとのずれ <b>${YJ.pct(c.err)}</b><small>（日ごとの差の合計÷予定）</small></span></div>
+    ${c.unmatchedN ? `<p class="warn small" style="margin:4px 0 0">⚠ 山積みの現場に紐付いていない手配が ${c.unmatchedN}人工（${c.unmatched.length}現場）あります。下の「現場の紐付け」で選んでください。</p>` : ''}</div>`;
+  h += '<div class="legend vleg"><span><b class="vd up">+2</b> 予定より多く出た（青）</span><span><b class="vd dn">−1</b> 予定より少ない（赤）</span><span>空欄＝予定どおり</span><span>灰色＝手配表なし</span></div>';
+  if (ui.yjInfo) h += yjInfoBox(c);
+  const rows = c.rows.filter(r => ui.yjOnly === false || r.changed);
+  const all = L.datesOfMonth(ym);
+  h += `<button class="wide toggle ${ui.yjOnly !== false ? 'on' : ''}" data-a="yjonly">${ui.yjOnly !== false ? '☑' : '☐'} 差がある現場だけ表示 <small>（予定どおり ${c.rows.length - c.rows.filter(r => r.changed).length}件）</small></button>`;
+  h += `<div class="grid-wrap"><table class="grid vt day yjt"><thead><tr><th class="nm">工事名</th><th>予定</th><th>実績</th><th>差</th><th>比</th>${all.map(d => `<th class="${L.dow(d) === 0 ? 'sun' : L.dow(d) === 6 ? 'sat' : ''}">${Number(d.slice(8))}<br><small>${WD[L.dow(d)]}</small></th>`).join('')}</tr></thead><tbody>`;
+  if (!rows.length) h += `<tr><td class="nm vnm">差がある現場はありません</td><td colspan="${all.length + 4}"></td></tr>`;
+  let cat = null;
+  for (const r of rows) {
+    if (r.category !== cat) { cat = r.category; h += `<tr class="yjcat"><td class="nm">${esc(cat || '')}</td><td colspan="${all.length + 4}"></td></tr>`; }
+    const rr = r.plan ? r.actual / r.plan : null;
+    h += `<tr><td class="nm vnm">${esc(r.name)}${r.done ? ' <span class="badge done">竣工</span>' : ''}</td><td class="num">${L.fmt1(r.plan) || 0}</td><td class="num">${r.actual}</td><td class="num vd ${r.diff > 0.05 ? 'up' : r.diff < -0.05 ? 'dn' : ''}">${yjSign(r.diff)}</td><td class="num">${YJ.pct(rr)}</td>${r.cells.map(x => yjCell(x, r.id)).join('')}</tr>`;
+  }
+  h += `<tr class="tot"><td class="nm">${TN}合計</td><td class="num">${L.fmt1(c.plan) || 0}</td><td class="num">${c.actual}</td><td class="num">${yjSign(c.diff)}</td><td class="num">${YJ.pct(c.ratio)}</td>${c.totals.map(x => yjCell(x, '__tot')).join('')}</tr></tbody></table></div>`;
+  // 月ごとのまとめ
+  const sm = YJ.monthlySummary(m => vDoc(yjBaseOf(m)) || D(), D(), yj.dispatch, trade, { ...OPT(), suggest: yj.suggest });
+  h += `<h3>月ごとのまとめ（${TN}）</h3><div class="grid-wrap"><table class="grid"><thead><tr><th class="nm">月</th><th>日数</th><th>予定</th><th>実績</th><th>差</th><th>予実比</th><th>日ごとのずれ</th></tr></thead><tbody>${sm.map(x => `<tr${x.ym === ym ? ' class="tot"' : ''}><td class="nm">${ymJP(x.ym)}</td><td class="num">${x.days}</td><td class="num">${L.yen(x.plan)}</td><td class="num">${x.actual}</td><td class="num">${yjSign(x.diff)}</td><td class="num">${YJ.pct(x.ratio)}</td><td class="num">${YJ.pct(x.err)}</td></tr>`).join('')}</tbody></table></div>`;
+  h += '<p class="muted small">予実比＝実績÷予定（100%に近いほど山積みどおり）。日ごとのずれ＝日ごとの差（多い・少ない）を足した量÷予定（0%に近いほど正確）。人数は手配表に載った人数（自社＋協力業者）。</p>';
+  h += `<p class="muted small">${yj.portalAt ? `ポータル手配表の写し ${new Date(yj.portalAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 時点／` : ''}手配表の読み込み ${new Date(yj.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} <button data-a="yjreload">読み直す</button></p>`;
+  return h + yjMapHtml();
+}
+function yjInfoBox(c) {
+  const [id, date] = ui.yjInfo, r = id === '__tot' ? null : c.rows.find(x => x.id === id);
+  const i = Number(date.slice(8)) - 1, x = id === '__tot' ? c.totals[i] : r && r.cells[i];
+  if (!x || x.none) { ui.yjInfo = null; return ''; }
+  return `<div class="card vinfo"><div><b>${esc(r ? r.name : L.TRADES[ui.trade] + '合計')}</b> ${Number(date.slice(5, 7))}/${Number(date.slice(8))}（${WD[L.dow(date)]}）<br>予定 <b>${L.fmt1(x.p) || 0}</b>人 → 実績 <b>${x.a}</b>人（${yjSign(x.d)}）</div><button data-a="yjcell||">閉じる</button></div>`;
+}
+// 手配表の現場名 → 山積みの現場（自動で同じ名前を探し、違うときだけ手で選ぶ）
+function yjMapHtml() {
+  const doc = D(), ds = YJ.dispatchSites(yj.dispatch || {}).filter(x => x.trade === ui.trade), map = YJ.resolveMap(doc, yj.dispatch || {}, yj.suggest);
+  if (!ds.length) return '';
+  const sites = doc.sites.filter(s => s.trade === ui.trade).slice().sort((a, b) => (L.isDone(a) - L.isDone(b)) || a.name.localeCompare(b.name, 'ja'));
+  const none = ds.filter(x => !map[x.key].id).length;
+  let h = `<details class="card" ${none || ui.yjMapOpen ? 'open' : ''}><summary><b>現場の紐付け（${L.TRADES[ui.trade]}）</b> ${none ? `<span class="warn">未設定 ${none}件</span>` : '<small class="muted">すべて設定済み</small>'}</summary>
+    <p class="muted small">手配表の現場名と山積みの現場名が違うときに選びます（同じ名前は自動）。「比べない」は山積みに無い応援などの現場。</p>`;
+  for (const x of ds) {
+    const m = map[x.key], k = encodeURIComponent(x.key);
+    const opts = [`<option value="${k}|" ${!m.id ? 'selected' : ''}>（未設定）</option>`, `<option value="${k}|${YJ.IGNORE}" ${m.id === YJ.IGNORE ? 'selected' : ''}>比べない</option>`]
+      .concat(sites.map(s => `<option value="${k}|${s.id}" ${m.id === s.id ? 'selected' : ''}>${esc(s.name)}${L.isDone(s) ? '（竣工）' : ''}</option>`)).join('');
+    h += `<div class="yjmap"><div><b>${esc(x.name)}</b> <small class="muted">${esc(x.dept)}${x.code ? '・' + esc(x.code) : ''}・${x.days}日・${x.people}人工${m.how === 'auto' ? '・自動' : m.how === 'suggest' ? '・案' : ''}</small></div><select data-ch="yjmap" aria-label="${esc(x.name)}の山積みの現場">${opts}</select></div>`;
+  }
+  return h + '</details>';
+}
+handlers.yjmon = ym => { if (ym) { ui.yjYm = ym; ui.yjInfo = null; render(); } };
+handlers.yjbase = b => { ui.yjBase = b; render(); };
+handlers.yjonly = () => { ui.yjOnly = ui.yjOnly === false; render(); };
+handlers.yjreload = () => { yj.dispatch = null; yj.err = ''; yjLoad(true); render(); };
+handlers.yjcell = (id, date) => { ui.yjInfo = id ? [id, date] : null; render(); };
+handlers.yjmap = v => {
+  const i = v.indexOf('|'), key = decodeURIComponent(v.slice(0, i)), id = v.slice(i + 1);
+  const cur = { ...((D().settings && D().settings.dispatchMap) || {}) };
+  if (id) cur[key] = id; else delete cur[key];
+  ui.yjMapOpen = true; op({ t: 'settings', patch: { dispatchMap: cur } });
+};
 
 boot().catch(e => fatal('エラー：' + e.message));
