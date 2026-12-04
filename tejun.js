@@ -1,15 +1,18 @@
-// 作業手順書メーカー。合言葉・鍵は労務稼働予定と同じ（config.js の encToken）。
-// マスタは非公開リポジトリ kaneko-roumu-data の data/tejun/master.json（読むだけ）。
+// 作業手順書メーカー。合言葉・鍵は tejun-config.js（手順書の合言葉＝レベル1用）。未設定の間は労務稼働予定と同じ（config.js）。
+// マスタは非公開リポジトリ kaneko-tejun-data の data/tejun/master.json（未設定の間は kaneko-roumu-data の同じパス）。
 // 中身（工程・手順・危険度・道具類）は「中身を編集」で直せる（合言葉を知っている人は全員。名簿と同じ）。変更は store.js の Sync で保存し、同時編集は取り直して重ねる。
 // 選んだ工程・表紙の入力はこの端末の localStorage にだけ残す。Excel は vendor/exceljs.min.js で作る（押したときだけ読み込む）。
 import { decryptSecret } from './crypto.js';
 import { GitHubStore, MemoryStore, Sync } from './store.js';
-import CONFIG from './config.js';
+import ROUMU from './config.js';
+import TEJUN from './tejun-config.js';
+const OWN = !!TEJUN.encToken; // 手順書専用の鍵があるか
+const CONFIG = OWN ? TEJUN : { ...ROUMU, path: TEJUN.path };
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const KEY = { pass: 'roumu.pass', state: 'tejun.state', who: 'roumu.who', pending: 'tejun.pending' };
-const PATH = 'data/tejun/master.json';
+const KEY = { pass: OWN ? 'tejun.pass' : 'roumu.pass', state: 'tejun.state', who: 'roumu.who', pending: 'tejun.pending' };
+const PATH = CONFIG.path;
 const PH = { 準備: 1, 本作業: 2, 後片付け: 3 };
 const CATS = [['use', '使用設備・機械'], ['tool', '使用工具・機器'], ['ppe', '安全設備・保護具'], ['mat', '使用資材'], ['lic', '必要資格']];
 const DEF_SEL = ['CM01', 'CM02', 'CM03', 'SD01', 'SD02', 'SD03', 'SD04', 'SD05', 'CM06'];
@@ -280,7 +283,7 @@ async function exportXlsx() {
 // ---------- 起動・合言葉 ----------
 function gate(err) {
   const g = $('gate'); $('app').hidden = true; g.hidden = false;
-  g.innerHTML = `<div class="login"><h2>合言葉を入れてください</h2><p class="note">労務稼働予定（山積み）と同じ合言葉です。一度入れると、この端末では次から入れなくて大丈夫です。</p>${err ? `<p class="msg err">${esc(err)}</p>` : ''}<input id="pass" type="password" autocomplete="current-password" placeholder="合言葉"><button class="big pri" id="login" type="button">開く</button><p class="note" id="lmsg"></p><p class="note"><a href="?demo=1">体験モード（架空のデータ）で見る</a></p></div>`;
+  g.innerHTML = `<div class="login"><h2>合言葉を入れてください</h2><p class="note">${OWN ? '作業手順書メーカーの合言葉です（労務稼働予定とは別）' : '労務稼働予定（山積み）と同じ合言葉です'}。一度入れると、この端末では次から入れなくて大丈夫です。</p>${err ? `<p class="msg err">${esc(err)}</p>` : ''}<input id="pass" type="password" autocomplete="current-password" placeholder="合言葉"><button class="big pri" id="login" type="button">開く</button><p class="note" id="lmsg"></p><p class="note"><a href="?demo=1">体験モード（架空のデータ）で見る</a></p></div>`;
   const go = async () => {
     const p = $('pass').value; $('lmsg').textContent = '確認中…';
     const token = await decryptSecret(CONFIG.encToken, p);
