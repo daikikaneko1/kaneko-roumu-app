@@ -134,13 +134,12 @@ function load() {
 
 // ---------- 出典・現場・資格の表示 ----------
 function srcOf(p) {
-  const s = p.src || '', has = k => s.includes(k), gs = has('GS従業員一覧'), gf = has('GF'), led = has('資格台帳'), added = has('カードから追加');
-  const R = [['氏名・職種・所属', added ? 'カードで追加' : 'ポータル手配表マスタ（12/2）'],
-    ['生年月・カナ', gf ? 'グリーンファイル作業員名簿' : '未取得'],
-    ['年齢・経験年数', gs ? 'グリーンサイト従業員一覧（自社）' : gf ? 'グリーンファイル作業員名簿' : '未取得'],
-    ['保有資格', led ? '資格管理台帳 v4（12/1更新）' : '未取得'],
-    ['CCUS', led ? '資格管理台帳 v4' : gf ? 'グリーンファイル作業員名簿' : '未取得']];
-  const tags = [added ? 'カード追加' : 'ポータル', gs && 'GS', gf && 'GF', led && '台帳'].filter(Boolean);
+  const s = p.src || '', has = k => s.includes(k), gf = has('＋グリーンファイル') || has('GF'), added = has('カードから追加');
+  const R = [['氏名・職種・所属', added ? 'カードで追加' : 'ポータル手配表マスタ'],
+    ['生年月・カナ・雇入日', gf ? 'グリーンファイル作業員名簿' : '未取得'],
+    ['保有資格', gf ? (has('資格登録なし') ? 'グリーンファイル（資格の登録なし）' : 'グリーンファイル作業員名簿') : '未取得（グリーンファイルに無し）'],
+    ['グリーンファイル上の会社', p.gfo || '—']];
+  const tags = [added ? 'カード追加' : 'ポータル', gf && 'GF'].filter(Boolean);
   return { R, tags, ed: p.updatedAt ? new Date(p.updatedAt) : null };
 }
 const srcHTML = p => { const o = srcOf(p); return `<div class="src">出典 ${o.tags.map(t => `<i>${t}</i>`).join('')}${o.ed ? `<i class="ed" title="カードで手修正">手修正 ${o.ed.getMonth() + 1}/${o.ed.getDate()}</i>` : ''}</div>`; };
@@ -196,7 +195,7 @@ function cardHTML(p, tag = 'button') {
   return `<${tag} ${tag === 'button' ? 'type="button" ' : ''}class="card" data-id="${esc(p.id)}" style="--c:var(${TR[p.t] || '--kan'})">
   <div class="top"><div class="face">${esc((p.n || '?')[0])}</div><div>
    <div class="nm">${esc(p.n)}</div><div class="kana">${esc(p.k || ' ')}</div>
-   <div class="tags">${p.ret === '退職' ? `<span class="tag" style="background:var(--ng)">退職 ${esc(sl(p.retAt || ''))}</span>` : ''}<span class="tag">${esc(p.t)}</span>${p.r ? `<span class="tag role">${esc(p.r)}</span>` : ''}${p.lv ? `<span class="tag lv">CCUS ${esc(String(p.lv).replace(/\s*\(.*\)/, ''))}</span>` : ''}<span class="tag org">${esc(p.o)}</span></div></div></div>
+   <div class="tags">${p.ret === '退職' ? `<span class="tag" style="background:var(--ng)">退職 ${esc(sl(p.retAt || ''))}</span>` : ''}<span class="tag">${esc(p.t)}</span>${p.r ? `<span class="tag role">${esc(p.r)}</span>` : ''}${p.lv ? `<span class="tag lv">CCUS ${esc(String(p.lv).replace(/\s*\(.*\)/, ''))}</span>` : ''}<span class="tag org">${esc(p.o)}</span>${p.gfo && p.gfo.replace(/\s/g,'') !== String(p.o).replace(/\s/g,'') ? `<span class="gfo" title="グリーンファイル上の会社">GF: ${esc(p.gfo)}</span>` : ''}</div></div></div>
   <dl><div><dt>年齢</dt><dd>${p.age ?? '–'}<small>歳</small></dd></div><div><dt>経験</dt><dd>${p.exp ?? '–'}<small>年</small></dd></div><div><dt>資格</dt><dd>${p.q.length || '–'}<small>${p.q.length ? '件' : ''}</small></dd></div></dl>
   ${siteHTML(p)}
   ${qualHTML(p)}
