@@ -222,7 +222,8 @@ export function applyOp(doc, op) {
         const c = cleanArr(spreadMonth(doc, site, op.ym, v));
         if (c) site.daily[op.ym] = c; else delete site.daily[op.ym];
         delete site.editedMonths[op.ym];
-        site.monthly[op.ym] = round2(monthInfo(doc, site, op.ym).value);
+        // 日別が無くなった（0人にした）ときは、古い月の値が残らないように消す
+        if (c) site.monthly[op.ym] = round2(monthInfo(doc, site, op.ym).value); else delete site.monthly[op.ym];
       } else {
         if (v) site.monthly[op.ym] = v; else delete site.monthly[op.ym];
       }
