@@ -29,21 +29,24 @@ a.tile .ar{margin-left:auto;color:#b0b9c6;font-size:22px}
 <body>
 <header><b>メニュー</b><small>金子建設工業 社内アプリ</small></header>
 <main>
-  <h3>工程・人</h3>
-  <div class="tiles">
-    <a class="tile" href="./"><span class="ic" style="background:#e8f0fe">📅</span><span><b>労務稼働予定</b><span class="d">現場ごとの人工の山積み</span></span><span class="ar">›</span></a>
-    <a class="tile" href="meibo.html"><span class="ic" style="background:#eef6ea">👷</span><span><b>作業員名簿</b><span class="d">資格・手配をカードで確認</span></span><span class="ar">›</span></a>
-    <a class="tile" href="dekidaka.html"><span class="ic" style="background:#fff2e3">📈</span><span><b>出来高管理</b><span class="d">請書・請求・人工の入力と集計</span></span><span class="ar">›</span></a>
-  </div>
-  <h3>安全・現場</h3>
-  <div class="tiles">
-    <a class="tile" href="tejun.html"><span class="ic" style="background:#fff6d6">📋</span><span><b>作業手順書メーカー</b><span class="d">工程を選んで手順書をExcelで出力</span></span><span class="ar">›</span></a>
-    <a class="tile" href="ashiba.html"><span class="ic" style="background:#eef1f5">📐</span><span><b>足場すき間チェッカー</b><span class="d">すき間・幅の確認</span></span><span class="ar">›</span></a>
-  </div>
+  <div id="apps"><p class="tip">読み込み中…</p></div>
   <p class="tip" id="tip">📲 <b>ホーム画面に追加</b>するとアプリのように1アイコンで開けます。iPhone：Safariで共有ボタン →「ホーム画面に追加」。Android：Chromeのメニュー →「ホーム画面に追加」。</p>
 </main>
-<script>
+<script type="module">
+// 並ぶアプリは apps.json（台帳）で決まる。ここには社員用（audience: staff）だけを出す
+import * as P from './portal.js';
 if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) document.getElementById('tip').hidden = true;
+const st = document.createElement('style'); st.textContent = P.PORTAL_CSS; document.head.appendChild(st);
+const root = document.getElementById('apps');
+try {
+  const reg = await P.loadRegistry(), now = Date.now();
+  const apps = P.visibleApps(reg, 'staff');
+  root.innerHTML = P.newsHTML(reg, apps, P.takeUnseen(apps, localStorage), now) + P.treeHTML(reg, apps, now);
+  P.rememberFolds(root, 'staff');
+} catch (e) {
+  root.innerHTML = '<p class="tip">メニューを読み込めませんでした。電波の良いところで開き直してください。</p>';
+  console.error(e);
+}
 </script>
 </body>
 </html>

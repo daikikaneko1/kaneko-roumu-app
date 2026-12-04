@@ -29,7 +29,7 @@ a.tile b{display:block;font-size:18px}a.tile span.d{color:var(--mut);font-size:1
 a.tile .ar{margin-left:auto;color:#b0b9c6;font-size:22px}
 h3{font-size:13px;color:var(--mut);margin:22px 4px 8px;font-weight:600}
 .sub{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.sub a{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--ink);text-decoration:none;min-height:52px;font-size:14px}
+.sub a{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--ink);text-decoration:none;min-height:52px;font-size:14px}
 .tip{font-size:12px;color:var(--mut);background:#fff;border:1px dashed #cdd5df;border-radius:12px;padding:10px 12px;margin-top:22px}
 .tip[hidden]{display:none}
 #globeWrap{position:relative;height:min(62vh,520px);background:radial-gradient(ellipse at 50% 40%,#1b2a4a 0%,#0b1220 70%);overflow:hidden;touch-action:none}
@@ -50,30 +50,29 @@ h3{font-size:13px;color:var(--mut);margin:22px 4px 8px;font-weight:600}
 <header><b>社長メニュー</b><small>金子建設工業</small></header>
 <div id="globeWrap" hidden><div id="globe"></div><div id="globeMsg">地球儀を読み込み中…</div><div class="gtip">指で回す・2本指で拡大　ピンをタップでひらく</div></div>
 <main>
-  <div class="tiles">
-    <a class="tile" href="patrol.html"><span class="ic" style="background:#fff2e3">🦺</span><span><b>パトロール履歴</b><span class="d">現場の気づきを写真で記録・検索</span></span><span class="ar">›</span></a>
-    <a class="tile" href="keihi.html"><span class="ic" style="background:#e8f0fe">💴</span><span><b>経費精算（補助）</b><span class="d">領収書をまとめて振り分け・経理へ</span></span><span class="ar">›</span></a>
-  </div>
-  <h3>社内共通</h3>
-  <div class="sub">
-    <a href="./">📅 労務稼働予定</a>
-    <a href="dekidaka.html">📈 出来高管理</a>
-    <a href="meibo.html">👷 作業員名簿</a>
-    <a href="ashiba.html">📐 足場すき間チェッカー</a>
-    <a href="tejun.html">📋 作業手順書メーカー</a>
-  </div>
+  <div id="apps"><p class="tip">読み込み中…</p></div>
   <p style="text-align:center;margin:10px 0 0"><button class="gtoggle" id="gtoggle" type="button"></button></p>
   <p class="tip" id="tip">📲 <b>ホーム画面に追加</b>するとアプリのように1アイコンで開けます。iPhone：Safariで共有ボタン →「ホーム画面に追加」。Android：Chromeのメニュー →「ホーム画面に追加」。</p>
 </main>
-<script>
-// ===== 地球儀のピン（どのアプリをどこに置くか）。場所を変えるときはここの lat / lng を直すだけ =====
-const PINS = [
-  { href: 'keihi.html',     icon: '💴', label: '経費精算',     place: '日本',         lat: 35.68, lng: 139.69 },
-  { href: 'patrol.html',    icon: '🦺', label: 'パトロール',   place: 'アメリカ',     lat: 40.71, lng: -74.0 },
-  { href: './',             icon: '📅', label: '労務稼働予定', place: 'ドイツ',       lat: 52.52, lng: 13.40 },
-  { href: 'dekidaka.html',  icon: '📈', label: '出来高管理',   place: 'オーストラリア', lat: -33.87, lng: 151.21 },
-  { href: 'ashiba.html',    icon: '📐', label: '足場すき間',   place: 'ブラジル',     lat: -23.55, lng: -46.63 },
-];
+<script type="module">
+// 並ぶアプリと地球儀のピンは apps.json（台帳）で決まる。社長用（boss）は大きいボタン、社員用（staff）は「社内共通」に出る。
+// 地球儀に出すアプリは apps.json の globe（label / place / lat / lng）を書く
+import * as P from './portal.js';
+const st = document.createElement('style'); st.textContent = P.PORTAL_CSS; document.head.appendChild(st);
+const root = document.getElementById('apps');
+let PINS = [];
+try {
+  const reg = await P.loadRegistry(), now = Date.now();
+  const apps = P.visibleApps(reg, 'boss');
+  const mine = apps.filter(a => a.audience === 'boss'), staff = apps.filter(a => a.audience === 'staff');
+  root.innerHTML = P.newsHTML(reg, apps, P.takeUnseen(apps, localStorage), now)
+    + `<h3>社長用</h3><div class="tiles">${mine.map(a => P.tileHTML(a, now)).join('')}</div>`
+    + `<h3>社内共通（社員メニューと同じ）</h3><div class="sub">${staff.map(a => P.subHTML(a, now)).join('')}</div>`;
+  PINS = apps.filter(a => a.globe).map(a => ({ href: a.url, icon: a.icon, ...a.globe }));
+} catch (e) {
+  root.innerHTML = '<p class="tip">メニューを読み込めませんでした。電波の良いところで開き直してください。</p>';
+  console.error(e);
+}
 // 地球儀を出すか（重いと感じたら下のボタンで消せる。端末ごとに覚える）
 const KEY = 'home-globe-off';
 const off = () => { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } };
@@ -84,7 +83,7 @@ tg.onclick = () => { try { localStorage.setItem(KEY, off() ? '0' : '1'); } catch
 setToggle();
 function giveUp(why) { wrap.hidden = true; console.warn('地球儀なし：' + why); }
 function startGlobe() {
-  if (!hasGL || off()) return;
+  if (!hasGL || off() || !PINS.length) return;
   wrap.hidden = false;
   const timer = setTimeout(() => giveUp('読み込みが遅い'), 10000);
   const sc = document.createElement('script'); sc.src = 'vendor/globe.gl.min.js'; sc.async = true;

@@ -1,0 +1,28 @@
+{
+  "_help": "アプリ台帳。新しいアプリを作ったら apps に1つ足すだけで、社員メニュー（menu.html）と社長メニュー（home.html）に自動で出る。audience：staff＝社員メニューと社長メニューの両方／boss＝社長メニューだけ。added（追加日）から14日は「NEW」、updated（更新日）から7日は「更新」が付く。news はメニュー上部の「お知らせ」。",
+  "categories": [
+    { "id": "people", "name": "工程・人" },
+    { "id": "safety", "name": "安全・現場" },
+    { "id": "office", "name": "事務・経理" }
+  ],
+  "apps": [
+    { "id": "roumu", "name": "労務稼働予定", "icon": "📅", "color": "#e8f0fe", "desc": "現場ごとの人工の山積み", "url": "./", "category": "people", "audience": "staff", "added": "2026-11-10", "updated": "2026-12-03",
+      "globe": { "label": "労務稼働予定", "place": "ドイツ", "lat": 52.52, "lng": 13.40 } },
+    { "id": "meibo", "name": "作業員名簿", "icon": "👷", "color": "#eef6ea", "desc": "資格・手配をカードで確認", "url": "meibo.html", "category": "people", "audience": "staff", "added": "2026-12-02", "updated": "2026-12-04" },
+    { "id": "dekidaka", "name": "出来高管理", "icon": "📈", "color": "#fff2e3", "desc": "請書・請求・人工の入力と集計", "url": "dekidaka.html", "category": "people", "audience": "staff", "added": "2026-11-11", "updated": "2026-11-11",
+      "globe": { "label": "出来高管理", "place": "オーストラリア", "lat": -33.87, "lng": 151.21 } },
+    { "id": "tejun", "name": "作業手順書メーカー", "icon": "📋", "color": "#fff6d6", "desc": "工程を選んで手順書をExcelで出力", "url": "tejun.html", "category": "safety", "audience": "staff", "added": "2026-12-03", "updated": "2026-12-03" },
+    { "id": "ashiba", "name": "足場すき間チェッカー", "icon": "📐", "color": "#eef1f5", "desc": "すき間・幅の確認", "url": "ashiba.html", "category": "safety", "audience": "staff", "added": "2026-12-02", "updated": "2026-12-02",
+      "globe": { "label": "足場すき間", "place": "ブラジル", "lat": -23.55, "lng": -46.63 } },
+    { "id": "patrol", "name": "パトロール履歴", "icon": "🦺", "color": "#fff2e3", "desc": "現場の気づきを写真で記録・検索", "url": "patrol.html", "category": "safety", "audience": "boss", "added": "2026-11-17", "updated": "2026-11-30",
+      "globe": { "label": "パトロール", "place": "アメリカ", "lat": 40.71, "lng": -74.0 } },
+    { "id": "keihi", "name": "経費精算（補助）", "icon": "💴", "color": "#e8f0fe", "desc": "領収書をまとめて振り分け・経理へ", "url": "keihi.html", "category": "office", "audience": "boss", "added": "2026-11-30", "updated": "2026-11-30",
+      "globe": { "label": "経費精算", "place": "日本", "lat": 35.68, "lng": 139.69 } }
+  ],
+  "news": [
+    { "date": "2026-12-04", "app": "meibo", "text": "名簿：資格情報の更新日を表示" },
+    { "date": "2026-12-03", "app": "tejun", "text": "作業手順書メーカーを追加（中身の編集もできます）" },
+    { "date": "2026-12-02", "app": "meibo", "text": "作業員名簿を追加" },
+    { "date": "2026-12-02", "app": "ashiba", "text": "足場すき間チェッカーを追加" }
+  ]
+}
