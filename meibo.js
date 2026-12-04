@@ -138,7 +138,7 @@ function srcOf(p) {
   const R = [['氏名・職種・所属', added ? 'カードで追加' : 'ポータル手配表マスタ'],
     ['生年月・カナ・雇入日', gf ? 'グリーンファイル作業員名簿' : '未取得'],
     ['保有資格', gf ? (has('資格登録なし') ? 'グリーンファイル（資格の登録なし）' : 'グリーンファイル作業員名簿') : '未取得（グリーンファイルに無し）'],
-    ['グリーンファイル上の会社', p.gfo || '—']];
+    ['グリーンファイル上の会社', p.gfo || '—'], ['資格情報の更新日', p.qd ? p.qd.replace(/-/g, '/') + '（グリーンファイル）' : '—'], ['CCUSレベル', p.lv ? 'グリーンファイルの写真タイトル' : '未取得']];
   const tags = [added ? 'カード追加' : 'ポータル', gf && 'GF'].filter(Boolean);
   return { R, tags, ed: p.updatedAt ? new Date(p.updatedAt) : null };
 }
@@ -154,7 +154,7 @@ function qualHTML(p) {
   const ex = p.q.filter(x => !G.some(g => g[1].some(y => y.f === x)));
   const exr = ex.length ? `<div class="qrow"><span class="qg">その他</span>${ex.map(x => `<span data-f="${esc(x)}" data-h="1" class="q on ex">✓ ${esc(x)}</span>`).join('')}</div>` : '';
   const miss = lacks(p).length, rq = reqOf(p.t).length && !unk ? (miss ? `<span class="unk ng">必須 ${miss}つ不足</span>` : '<span class="okr">必須 充足</span>') : '';
-  return `<div class="qh"><span>保有資格 ${unk ? '' : `<b>${n}</b> / ${tot}`}</span>${unk ? '<span class="unk">資格情報 未取得</span>' : rq}</div><div class="quals${unk ? ' unknown' : ''}">${rows}${exr}</div>`;
+  return `<div class="qh"><span>保有資格 ${unk ? '' : `<b>${n}</b> / ${tot}`}${p.qd ? `<small class="qd" title="資格情報をグリーンファイルから読んだ日">更新 ${esc(p.qd.replace(/-/g, '/'))}</small>` : ''}</span>${unk ? '<span class="unk">資格情報 未取得</span>' : rq}</div><div class="quals${unk ? ' unknown' : ''}">${rows}${exr}</div>`;
 }
 function fillQf() { const v = $('qf').value; $('qf').innerHTML = '<option value="">（資格で絞り込み）</option>' + GROUPS.map(g => `<optgroup label="${g}">` + QS.filter(x => x.g === g).map(x => `<option value="${esc(x.f)}">${esc(x.sh)}</option>`).join('') + '</optgroup>').join(''); $('qf').value = v; }
 
