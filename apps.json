@@ -23,10 +23,12 @@
       "globe": { "label": "足場すき間", "place": "ブラジル", "lat": -23.55, "lng": -46.63 } },
     { "id": "patrol", "name": "パトロール履歴", "icon": "🦺", "color": "#fff2e3", "desc": "現場の気づきを写真で記録・検索", "url": "patrol.html", "category": "safety", "level": 4, "added": "2026-11-17", "updated": "2026-11-30",
       "globe": { "label": "パトロール", "place": "アメリカ", "lat": 40.71, "lng": -74.0 } },
+    { "id": "pdf2xlsx", "name": "PDF → Excel 変換", "icon": "📄", "color": "#e7f4ec", "desc": "PDFの表をExcelにする（PDFは外部に送られない）", "url": "https://daikikaneko1.github.io/pdf-to-excel/", "category": "office", "level": 1, "added": "2026-12-05", "updated": "2026-12-05" },
     { "id": "keihi", "name": "経費精算（補助）", "icon": "💴", "color": "#e8f0fe", "desc": "領収書をまとめて振り分け・経理へ", "url": "keihi.html", "category": "office", "level": 4, "added": "2026-11-30", "updated": "2026-11-30",
       "globe": { "label": "経費精算", "place": "日本", "lat": 35.68, "lng": 139.69 } }
   ],
   "news": [
+    { "date": "2026-12-05", "app": "pdf2xlsx", "text": "PDF → Excel 変換を追加（見積書・請求書などの表をExcelに）" },
     { "date": "2026-12-04", "app": "yojitsu", "text": "予実（山積みの予定 vs 手配表の実績）を追加" },
     { "date": "2026-12-04", "app": "meibo", "text": "名簿：資格情報の更新日を表示" },
     { "date": "2026-12-03", "app": "tejun", "text": "作業手順書メーカーを追加（中身の編集もできます）" },
