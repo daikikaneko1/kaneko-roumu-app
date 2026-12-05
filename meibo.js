@@ -198,16 +198,21 @@ function kSum(k) { const s = { c: 0, p: 0, a: 0, t: 0 }; for (const [, n, t] of 
 function kMini(p) { const k = kOf(p); if (!k) return ''; const m = (k.m[ymNow()] || [0])[0]; return `<span class="mk">今月${nd(m)}日・有給残${k.rem ?? '–'}</span>`; }
 function kintaiHTML(p) {
   const k = kOf(p); if (!k) return '';
-  const cm = k.m[ymNow()] || [0, 0], s = kSum(k), mm = ym => `${+ym.slice(5)}月`;
-  const months = KT.months.map(ym => { const v = k.m[ym]; return `<span class="km${ym === ymNow() ? ' now' : ''}"><small>${mm(ym)}</small><b>${v ? nd(v[0]) : '–'}</b></span>`; }).join('');
-  const days = (k.d || []).map(d => +d.slice(8)).join('・');
+  const cm = k.m[ymNow()] || [0, 0], s = kSum(k), ms = KT.months, W = 300, H = 74, bw = W / ms.length;
+  // 月別出勤日数の棒グラフ（今月は濃い色）
+  const bars = ms.map((ym, i) => { const v = (k.m[ym] || [0])[0], h = Math.round(v / 31 * 44), x = i * bw + bw * 0.18, w = bw * 0.64, now = ym === ymNow();
+    return `<rect x="${x.toFixed(1)}" y="${56 - h}" width="${w.toFixed(1)}" height="${h}" rx="2" fill="${now ? '#1d4f91' : '#9db8e0'}"/>`
+      + (v ? `<text x="${(x + w / 2).toFixed(1)}" y="${52 - h}" text-anchor="middle" class="kv">${nd(v)}</text>` : '')
+      + `<text x="${(x + w / 2).toFixed(1)}" y="70" text-anchor="middle" class="kx${now ? ' now' : ''}">${+ym.slice(5)}月</text>`; }).join('');
+  // 有給：今年取った分（会社指定・本人申請・事務入力）＋ 残り を1本の帯で
+  const rem = +k.rem || 0, tot = s.t + rem || 1, seg = (n, c, t) => n > 0 ? `<i class="${c}" style="flex:${n}" title="${t} ${nd(n)}日"></i>` : '';
   const used = k.used.map(([d, n, t]) => `<span class="ku ${KIND[t][1]}" title="${KIND[t][0]}">${+d.slice(5, 7)}/${+d.slice(8)}${n !== 1 ? `<small>${nd(n)}日</small>` : ''}</span>`).join('');
-  return `<div class="kin"><div class="kh">出勤・有給 <small>クラフトバンク ${esc(kAsof())}時点・社長と事務だけ</small></div>
-   <div class="kt"><span>今月 <b>${nd(cm[0])}</b>日出勤</span><span>有給残 <b>${k.rem ?? '–'}</b>日</span></div>
-   ${days ? `<div class="kd">今月出た日：${days}</div>` : ''}
-   <div class="kms">${months}</div>
-   <div class="kh2">今年の有給 ${nd(s.t)}日 <span class="ku kc">会社指定 ${nd(s.c)}</span><span class="ku kp">本人申請 ${nd(s.p)}</span>${s.a ? `<span class="ku ka">事務入力 ${nd(s.a)}</span>` : ''}</div>
-   <div class="kus">${used || '<small style="color:var(--sub)">今年の取得なし</small>'}</div></div>`;
+  const days = (k.d || []).map(d => +d.slice(8)).join('・');
+  return `<div class="kin"><div class="kt"><span>今月 <b>${nd(cm[0])}</b>日出勤</span><span>有給残 <b>${k.rem ?? '–'}</b>日</span><small>${esc(kAsof())}</small></div>
+   <svg class="kch" viewBox="0 0 ${W} ${H}" role="img" aria-label="月別の出勤日数">${bars}</svg>
+   <div class="kbar" aria-label="今年の有給">${seg(s.c, 'kc', '会社指定')}${seg(s.p, 'kp', '本人申請')}${seg(s.a, 'ka', '事務入力')}${seg(rem, 'kr', '残り')}</div>
+   <div class="klg"><span><em class="kc"></em>会社指定 ${nd(s.c)}</span><span><em class="kp"></em>本人 ${nd(s.p)}</span>${s.a ? `<span><em class="ka"></em>事務入力 ${nd(s.a)}</span>` : ''}<span><em class="kr"></em>残り ${nd(rem)}</span></div>
+   <details class="kdt"><summary>取得日・今月出た日</summary>${days ? `<div class="kd">今月出た日：${days}</div>` : ''}<div class="kus">${used || '<small>今年の取得なし</small>'}</div></details></div>`;
 }
 
 // ---------- 絞り込み・並び替え ----------
