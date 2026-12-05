@@ -4,10 +4,12 @@ import { decryptSecret } from './crypto.js';
 import { GitHubStore, MemoryStore, Sync } from './store.js';
 import CONFIG from './config.js';
 import QINFO from './qualinfo.js';
+import KCFG from './kintai-config.js';
+import { open as openEnv, importPriv } from './dk-crypto.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const KEY = { pass: 'roumu.pass', who: 'roumu.who', grp: 'meibo.grp', pending: 'meibo.pending', view: 'meibo.view' };
+const KEY = { kpass: 'meibo.kpass', pass: 'roumu.pass', who: 'roumu.who', grp: 'meibo.grp', pending: 'meibo.pending', view: 'meibo.view' };
 const PATH = 'data/meibo/meibo.json';
 const TODAY = new Date(Date.now() + 9 * 3600e3); // 日本時間
 const todayStr = () => TODAY.toISOString().slice(0, 10);
@@ -48,7 +50,7 @@ const DEFQ = [
 ].map(([f, sh, g, sc, rq]) => ({ f, sh, g: GROUPS[g], sc, rq: rq || [] }));
 const cleanQ = items => (Array.isArray(items) && items.length ? items.filter(x => x && x.f).map(x => ({ f: String(x.f), sh: String(x.sh || x.f), g: GROUPS.includes(x.g) ? x.g : GROUPS[3], sc: SCOPES.includes(x.sc) ? x.sc : '共通', rq: Array.isArray(x.rq) ? x.rq.filter(r => r === '鳶' || r === '土工') : [], custom: !!x.custom })) : DEFQ.map(x => ({ ...x, rq: [...x.rq] })));
 
-let view = 'mini', detail = null;
+let view = 'mini', detail = null, TOKEN = '', KT = null; // KT＝出勤・有給（勤怠の合言葉で開けたときだけ）
 let sync = null, saveTimer = null, P = [], QS = cleanQ(null), DISP = {}, dsel = '', editing = null, delArmed = false;
 const canWrite = true; // 合言葉を知っている人は直せる（山積みと同じ）
 
@@ -72,7 +74,7 @@ async function boot() {
   if (!pass) return login();
   const token = await decryptSecret(CONFIG.encToken, pass);
   if (!token) { localStorage.removeItem(KEY.pass); return login('合言葉が違うか、変更されました。もう一度入れてください。'); }
-  start(new GitHubStore({ ...CONFIG, path: PATH, token }));
+  TOKEN = token; start(new GitHubStore({ ...CONFIG, path: PATH, token }));
 }
 function gate(msg) { $('app').hidden = true; const g = $('gate'); g.hidden = false; g.innerHTML = `<h2>作業員名簿</h2><p>${esc(msg)}</p>`; }
 function login(err = '') {
@@ -83,7 +85,7 @@ function login(err = '') {
     const p = $('pass').value.trim(); if (!p) return; $('lmsg').textContent = '確認中…';
     const token = await decryptSecret(CONFIG.encToken, p);
     if (!token) { $('lmsg').textContent = '合言葉が違います'; return; }
-    localStorage.setItem(KEY.pass, p); start(new GitHubStore({ ...CONFIG, path: PATH, token }));
+    localStorage.setItem(KEY.pass, p); TOKEN = token; start(new GitHubStore({ ...CONFIG, path: PATH, token }));
   };
   $('go').onclick = go; $('pass').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
@@ -98,7 +100,7 @@ async function start(store, demo = false) {
   try { const p = JSON.parse(localStorage.getItem(KEY.pending) || '[]'); if (!demo && p.length) { sync.pending = p; scheduleSave(); } } catch { }
   $('app').hidden = false;
   try { $('grp').checked = localStorage.getItem(KEY.grp) !== '0'; } catch { }
-  load();
+  load(); $('kbtn').hidden = demo; if (!demo && localStorage.getItem(KEY.kpass)) unlockKintai(localStorage.getItem(KEY.kpass), true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   setInterval(refresh, 60000);
   window.addEventListener('beforeunload', e => { if (sync.pending.length) { e.preventDefault(); e.returnValue = ''; } });
@@ -160,6 +162,54 @@ function qualHTML(p) {
 }
 function fillQf() { const v = $('qf').value; $('qf').innerHTML = '<option value="">（資格で絞り込み）</option>' + GROUPS.map(g => `<optgroup label="${g}">` + QS.filter(x => x.g === g).map(x => `<option value="${esc(x.f)}">${esc(x.sh)}</option>`).join('') + '</optgroup>').join(''); $('qf').value = v; }
 
+// ---------- 出勤・有給（クラフトバンク、社長・事務だけ） ----------
+// kintai.json は暗号文。勤怠の合言葉で秘密鍵を開け、封筒を開ける。名簿の合言葉だけでは読めない。
+async function unlockKintai(pass, quiet = false) {
+  const say = m => { if (!quiet && $('kmsg')) $('kmsg').textContent = m; };
+  try {
+    say('確認中…');
+    const priv = await decryptSecret(KCFG.encPriv, pass);
+    if (!priv) { if (quiet) localStorage.removeItem(KEY.kpass); return say('勤怠の合言葉が違います'), false; }
+    const f = (await new GitHubStore({ ...CONFIG, path: KCFG.path, token: TOKEN }).load()).doc;
+    const d = await openEnv(f.env, 'kintai', await importPriv(priv), KCFG.aad);
+    if (!d) return say('データを開けませんでした（鍵が作り直された可能性）。管理者に連絡してください。'), false;
+    KT = d; localStorage.setItem(KEY.kpass, pass); kbtnLabel(); $('qsheet').hidden = true; render(); if (detail) openDetail(P.find(p => p.id === detail.id) || detail);
+    return true;
+  } catch (e) { say('読み込みできませんでした（' + e.message + '）'); return false; }
+}
+function kbtnLabel() { $('kbtn').textContent = KT ? '🔓 出勤・有給 表示中' : '🔒 出勤・有給'; }
+function kintaiSheet() {
+  if (KT) {
+    $('qbody').innerHTML = `<h3>出勤・有給</h3><p>クラフトバンクから毎朝読んだ値（${esc(kAsof())}時点）を、自社社員のカードに出しています。<br>この端末で見えなくするときは下のボタン。</p><button class="btn" type="button" id="kforget">この端末で隠す（勤怠の合言葉を忘れる）</button>`;
+    $('kforget').onclick = () => { localStorage.removeItem(KEY.kpass); KT = null; kbtnLabel(); $('qsheet').hidden = true; render(); };
+  } else {
+    $('qbody').innerHTML = `<h3>出勤・有給を見る</h3><p style="color:var(--sub)">社長・事務だけ。名簿とは別の「勤怠の合言葉」を入れてください。一度入れると、この端末では次から入れなくて大丈夫です。</p><input id="kpass" type="password" autocomplete="off" placeholder="勤怠の合言葉" style="width:100%"><button class="btn pri" id="kgo" type="button" style="width:100%;margin-top:8px">開く</button><p id="kmsg" style="color:var(--sub)"></p>`;
+    const go = () => { const v = $('kpass').value.trim(); if (v) unlockKintai(v); };
+    $('kgo').onclick = go; $('kpass').onkeydown = e => { if (e.key === 'Enter') go(); };
+  }
+  $('qsheet').hidden = false; if ($('kpass')) $('kpass').focus();
+}
+const kAsof = () => KT ? new Date(KT.asof).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+const kOf = p => (KT && KT.w && KT.w[p.id]) || null;
+const ymNow = () => todayStr().slice(0, 7);
+const KIND = { c: ['会社指定', 'kc'], p: ['本人申請', 'kp'], a: ['事務入力', 'ka'], '?': ['不明', 'ka'] };
+const nd = n => (Number.isInteger(n) ? n : +n.toFixed(1));
+function kSum(k) { const s = { c: 0, p: 0, a: 0, t: 0 }; for (const [, n, t] of k.used) { s[t === 'p' || t === 'c' ? t : 'a'] += n; s.t += n; } return s; }
+function kMini(p) { const k = kOf(p); if (!k) return ''; const m = (k.m[ymNow()] || [0])[0]; return `<span class="mk">今月${nd(m)}日・有給残${k.rem ?? '–'}</span>`; }
+function kintaiHTML(p) {
+  const k = kOf(p); if (!k) return '';
+  const cm = k.m[ymNow()] || [0, 0], s = kSum(k), mm = ym => `${+ym.slice(5)}月`;
+  const months = KT.months.map(ym => { const v = k.m[ym]; return `<span class="km${ym === ymNow() ? ' now' : ''}"><small>${mm(ym)}</small><b>${v ? nd(v[0]) : '–'}</b></span>`; }).join('');
+  const days = (k.d || []).map(d => +d.slice(8)).join('・');
+  const used = k.used.map(([d, n, t]) => `<span class="ku ${KIND[t][1]}" title="${KIND[t][0]}">${+d.slice(5, 7)}/${+d.slice(8)}${n !== 1 ? `<small>${nd(n)}日</small>` : ''}</span>`).join('');
+  return `<div class="kin"><div class="kh">出勤・有給 <small>クラフトバンク ${esc(kAsof())}時点・社長と事務だけ</small></div>
+   <div class="kt"><span>今月 <b>${nd(cm[0])}</b>日出勤</span><span>有給残 <b>${k.rem ?? '–'}</b>日</span></div>
+   ${days ? `<div class="kd">今月出た日：${days}</div>` : ''}
+   <div class="kms">${months}</div>
+   <div class="kh2">今年の有給 ${nd(s.t)}日 <span class="ku kc">会社指定 ${nd(s.c)}</span><span class="ku kp">本人申請 ${nd(s.p)}</span>${s.a ? `<span class="ku ka">事務入力 ${nd(s.a)}</span>` : ''}</div>
+   <div class="kus">${used || '<small style="color:var(--sub)">今年の取得なし</small>'}</div></div>`;
+}
+
 // ---------- 絞り込み・並び替え ----------
 const FG = { kb: ['区分', ['すべて', '本日の手配者']], t: ['職種', ['すべて', '鳶', '土工', '管理']], st: ['状態', ['すべて', '必須資格不足', '資格未登録', '退職者']], o: ['所属', ['すべて']], site: ['現場', ['すべて']] };
 const cur = { kb: 'すべて', t: 'すべて', st: 'すべて', o: 'すべて', site: 'すべて' };
@@ -200,6 +250,7 @@ function cardHTML(p, tag = 'button') {
    <div class="tags">${p.ret === '退職' ? `<span class="tag" style="background:var(--ng)">退職 ${esc(sl(p.retAt || ''))}</span>` : ''}<span class="tag">${esc(p.t)}</span>${p.r ? `<span class="tag role">${esc(p.r)}</span>` : ''}${p.lv ? `<span class="tag lv">CCUS ${esc(String(p.lv).replace(/\s*\(.*\)/, ''))}</span>` : ''}<span class="tag org">${esc(p.o)}</span>${p.gfo && p.gfo.replace(/\s/g,'') !== String(p.o).replace(/\s/g,'') ? `<span class="gfo" title="グリーンファイル上の会社">GF: ${esc(p.gfo)}</span>` : ''}</div></div></div>
   <dl><div><dt>年齢</dt><dd>${p.age ?? '–'}<small>歳</small></dd></div><div><dt>経験</dt><dd>${p.exp ?? '–'}<small>年</small></dd></div><div><dt>資格</dt><dd>${p.q.length || '–'}<small>${p.q.length ? '件' : ''}</small></dd></div></dl>
   ${siteHTML(p)}
+  ${kintaiHTML(p)}
   ${qualHTML(p)}
   ${srcHTML(p)}
  </${tag}>`;
@@ -211,6 +262,7 @@ function miniHTML(p) {
   <span class="mn">${esc(p.n)}</span>
   <span class="ms">${p.age ?? '–'}歳・経験${p.exp ?? '–'}年</span>
   ${p.ret === '退職' ? '<span class="ms" style="color:var(--ng)">退職</span>' : st ? `<span class="msite">${st.leader === p.id ? '長 ' : ''}${esc(st.name)}</span>` : ''}
+  ${kMini(p)}
  </button>`;
 }
 function openDetail(p) { detail = p; $('dcard').innerHTML = cardHTML(p, 'div'); $('dsheet').hidden = false; document.querySelector('.dpanel').scrollTop = 0; $('dedit').focus({ preventScroll: true }); }
@@ -286,6 +338,7 @@ function wire() {
   $('grid').addEventListener('click', e => { if (qTap(e)) return; const m = e.target.closest('.mc'); if (m) return openDetail(P.find(p => p.id === m.dataset.id)); const c = e.target.closest('.card'); if (c) openForm(P.find(p => p.id === c.dataset.id)); });
   document.querySelector('.vsw').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) { setView(b.dataset.view); render(); } });
   $('dcard').addEventListener('click', qTap); $('qclose').onclick = () => { $('qsheet').hidden = true; }; $('qsheet').addEventListener('click', e => { if (e.target === $('qsheet')) $('qsheet').hidden = true; });
+  $('kbtn').onclick = kintaiSheet;
   $('dclose').onclick = closeDetail; $('dsheet').addEventListener('click', e => { if (e.target === $('dsheet')) closeDetail(); });
   $('dedit').onclick = () => { const p = detail; closeDetail(); if (p) openForm(p); };
   let v0 = 'mini'; try { v0 = localStorage.getItem(KEY.view) || 'mini'; } catch { } setView(v0);
