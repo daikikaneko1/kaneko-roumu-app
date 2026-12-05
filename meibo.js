@@ -6,6 +6,7 @@ import CONFIG from './config.js';
 import QINFO from './qualinfo.js';
 import KCFG from './kintai-config.js';
 import { open as openEnv, importPriv } from './dk-crypto.js';
+import { importLine, importsOf } from './imports.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -129,7 +130,7 @@ function load() {
   const ds = Object.keys(DISP).sort(), t = todayStr();
   if (!DISP[dsel]) dsel = DISP[t] ? t : (ds.filter(x => x <= t).pop() || ds[0] || '');
   FG.site[1] = siteList(); if (!FG.site[1].includes(cur.site)) cur.site = 'すべて';
-  $('who').textContent = d.updatedAt ? `最終更新 ${new Date(d.updatedAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${d.updatedBy ? '（' + d.updatedBy + '）' : ''}` : '';
+  $('who').innerHTML = sync.demo ? '体験用データ' : importLine(importsOf(d), localStorage.getItem(KEY.kpass) ? ['dispatch', 'master', 'kintai', 'gf'] : ['dispatch', 'master', 'gf']);
   $('status').textContent = P.length ? 'カードをタップすると詳細・出典・編集' : 'まだ作業員が登録されていません。';
   stats(); drawChips(); render();
 }
@@ -137,7 +138,7 @@ function load() {
 // ---------- 出典・現場・資格の表示 ----------
 function srcOf(p) {
   const s = p.src || '', has = k => s.includes(k), gf = has('＋グリーンファイル') || has('GF'), added = has('カードから追加');
-  const R = [['氏名・職種・所属', added ? 'カードで追加' : 'ポータル手配表マスタ'],
+  const R = [['氏名・職種・所属・在籍', added ? 'カードで追加（ポータルに無い）' : 'ポータル手配表マスタ（毎朝・夕方に自動で合わせる）' + (p.padd ? `／${sl(p.padd)} 自動追加` : '') + (p.pa && !p.padd ? `／${sl(p.pa)} 自動更新` : '')],
     ['生年月・カナ', gf ? 'グリーンファイル作業員名簿' : '未取得'],
     ['経験年数', p.sso || (p.s ? '登録時の値' : '未取得')],
     ['今の会社の雇入日', p.hd ? p.hd.replace(/-/g, '/') + '（グリーンファイル）' : '—'],
@@ -321,6 +322,10 @@ function render() {
 
 // ---------- 作業員の編集 ----------
 const F = ['n', 'k', 'kb', 'o', 't', 'r', 'by', 's', 'lv', 'c'];
+// 実データの元で決まる欄はカードでは直さない（データ源ルール 2026-12-05）
+// 氏名・区分・所属・職種（・在籍）＝ポータル手配表マスタ、カナ・生年月＝グリーンファイル。直すときはポータル／グリーンサイトで。
+const LOCK = new Set(['n', 'k', 'kb', 'o', 't', 'by']);
+const LOCK_MSG = 'ポータル手配表マスタ・グリーンファイルから自動で入ります。違うときは元（ポータル／グリーンサイト）で直してください。';
 function drawCk(q) {
   const t = $('f_t').value, G = forT(t), inM = new Set(G.flatMap(g => g[1].map(x => x.f)));
   $('f_ck').innerHTML = G.map(([g, xs]) => `<div class="ckg">${g}</div><div class="ck">` + xs.map(x => `<label><input type="checkbox" value="${esc(x.f)}" ${q.includes(x.f) ? 'checked' : ''}>${esc(x.sh)}${x.rq.includes(t) ? ' <small style="color:var(--ng)">必須</small>' : ''}</label>`).join('') + '</div>').join('');
@@ -330,8 +335,9 @@ const curQ = () => [...$('f_ck').querySelectorAll('input:checked')].map(i => i.v
 function openForm(p) {
   editing = p || null; delArmed = false; $('del').textContent = '誤登録を削除'; $('del').hidden = !p;
   $('ret').hidden = !p; $('ret').textContent = p && p.ret === '退職' ? '在籍に戻す' : '退職にする';
-  $('ftitle').textContent = p ? '作業員を編集' : '作業員を追加';
-  F.forEach(k => { $('f_' + k).value = p ? (p[k] ?? '') : ({ kb: '協力業者', t: '鳶' }[k] || ''); });
+  $('ftitle').textContent = '作業員を編集（例外の手修正）';
+  F.forEach(k => { const el = $('f_' + k); el.value = p ? (p[k] ?? '') : ''; el.disabled = LOCK.has(k); el.title = LOCK.has(k) ? LOCK_MSG : ''; });
+  $('ret').hidden = true; $('del').hidden = true;
   drawCk(p ? p.q : []);
   if (p) {
     const o = srcOf(p), st = siteOf(p);
@@ -339,7 +345,7 @@ function openForm(p) {
       + (o.ed ? `<dt>手修正</dt><dd>${o.ed.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}（カードで編集。上の出典より優先）</dd>` : '')
       + (st ? `<dt>現場</dt><dd>${esc(st.name)}（ポータル手配表 ${dLab(dsel)}）</dd>` : '');
   } else $('fsrc').innerHTML = '';
-  $('fmsg').textContent = ''; $('sheet').hidden = false; $('f_n').focus();
+  $('fmsg').textContent = ''; $('sheet').hidden = false; $('f_r').focus();
 }
 const closeForm = () => { $('sheet').hidden = true; editing = null; };
 
@@ -372,13 +378,12 @@ function wire() {
   $('cancel').onclick = closeForm;
   $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeForm(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('ksheet').hidden) $('ksheet').hidden = true; else if (!$('qsheet').hidden) $('qsheet').hidden = true; else if (!$('sheet').hidden) closeForm(); else if (!$('dsheet').hidden) closeDetail(); if (!$('ssheet').hidden) closeSet(); } });
-  $('add').hidden = !canWrite; $('add').onclick = () => openForm(null);
+  $('add').hidden = true; // 追加はポータル手配表マスタから自動（カードからは足さない）
   $('form').addEventListener('submit', e => {
     e.preventDefault();
-    const d = {}; F.forEach(k => { d[k] = $('f_' + k).value.trim(); }); d.q = [...new Set(curQ())];
-    if (!d.n) { $('fmsg').textContent = '氏名を入れてください。'; return; }
-    if (editing) op({ t: 'w', id: editing.id, d });
-    else op({ t: 'w', id: 'n' + Date.now().toString(36), d: { ...d, src: 'カードから追加', ret: '在籍' } });
+    if (!editing) return;
+    const d = {}; F.filter(k => !LOCK.has(k)).forEach(k => { d[k] = $('f_' + k).value.trim(); }); d.q = [...new Set(curQ())];
+    op({ t: 'w', id: editing.id, d });
     closeForm(); $('status').textContent = '保存しました。';
   });
   $('ret').onclick = () => {

@@ -349,3 +349,5 @@ table.grid.yjt tr.yjcat td{background:#f3f5f8;font-weight:700;font-size:13px;col
 .yjmap>div{flex:1 1 220px}.yjmap select{flex:1 1 200px;max-width:100%}
 table.grid.yjt td.yja{line-height:1.05}table.grid.yjt td.yja small.yjp,.vleg small.yjp{display:block;font-size:10px;font-weight:400;opacity:.75}
 .yjleg i.ln{display:inline-block;width:16px;height:0;border-top:2.5px solid #3d4451;vertical-align:middle;margin-right:4px;border-radius:0}.yjgc .chart-scroll{margin-top:4px}
+.imp.stale,b.stale{color:#c0392b;font-weight:700}
+.dwarn td{background:#fdecea}.dispcard h3{margin-top:0}.imps{line-height:1.6}

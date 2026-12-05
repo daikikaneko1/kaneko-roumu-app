@@ -20,6 +20,9 @@ body{background:var(--bg);color:var(--ink);font:16px/1.55 "Hiragino Sans","Noto 
 h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px;font-weight:900}
 .lead{color:var(--sub);margin:0;font-size:15px}
 .sample{display:inline-block;margin-top:10px;font-size:13px;background:color-mix(in srgb,var(--yel) 30%,transparent);padding:2px 8px;border-radius:4px}
+.imp.stale,b.stale{color:var(--ng);font-weight:700}
+.form input:disabled,.form select:disabled{opacity:.6;background:transparent}
+.lockn{grid-column:1/-1;font-size:13px;color:var(--sub);margin:0}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px}
 .stat{border-top:3px solid var(--ink);padding-top:6px}
 .stat b{display:block;font-size:30px;font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums}
@@ -177,7 +180,7 @@ dd.sm{font-size:14px;padding-top:5px}
 <header class="band"><div class="wrap head">
   <div>
     <h1>作業員名簿カード</h1>
-    <p class="lead">ポータル手配表の在籍者（自社＋協力業者）。カードをタップすると詳細・出典・編集。年齢・経験年数は自動計算。</p>
+    <p class="lead">ポータル手配表の在籍者（自社＋協力業者）。人の増減・所属・在籍はポータルから毎朝・夕方に自動。カードをタップすると詳細・出典。年齢・経験年数は自動計算。</p>
     <span class="sample" id="who"></span>
   </div>
   <div>
@@ -214,6 +217,7 @@ dd.sm{font-size:14px;padding-top:5px}
   <form class="panel" id="form" autocomplete="off">
     <h2 id="ftitle">作業員を編集</h2>
     <div class="form">
+      <p class="lockn">灰色の欄（氏名・カナ・区分・所属・職種・生年月）と在籍・退職は、ポータル手配表マスタとグリーンファイルから毎朝・夕方に自動で入ります。違うときはポータル／グリーンサイトで直してください。ここで直すのは役職・経験・CCUS・資格の例外だけ（「手修正」の印が付きます）。</p>
       <label>氏名<input id="f_n" required></label>
       <label>カナ<input id="f_k"></label>
       <label>区分<select id="f_kb"><option>自社</option><option>協力業者</option></select></label>

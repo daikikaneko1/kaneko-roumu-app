@@ -6,6 +6,9 @@ import { importPriv, generateRoleKey } from './dk-crypto.js';
 import { GitHubBackend, MemoryBackend, DekidakaStore } from './dk-store.js';
 import { Sync } from './store.js';
 import CONFIG from './config.js';
+import * as YJ from './yojitsu.js';
+import * as DD from './dk-dispatch.js';
+import { importLine, importsOf } from './imports.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -81,6 +84,7 @@ function loginScreen(err = '') {
 }
 async function start(u) {
   const backend = new GitHubBackend({ owner: CONFIG.owner, repo: CONFIG.repo, branch: CONFIG.branch, token: u.token });
+  S.backend = backend;
   await open(new DekidakaStore({ backend, dir: DK.dir, role: u.role, priv: u.priv, pubs: DK.pub, scope: DK.inputScope }), u.role, DK.inputScope);
 }
 async function open(store, role, scope, demo = false) {
@@ -92,6 +96,7 @@ async function open(store, role, scope, demo = false) {
     return fatal('読み込みできませんでした。電波の良い所でもう一度開いてください。（' + e.message + '）');
   }
   buildNav();
+  if (!demo) loadDispatch();
   window.onhashchange = render;
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   if (!demo) setInterval(refresh, 90000);
@@ -232,7 +237,7 @@ function vInput(kid, ym) {
     <div class="monthpick"><button data-a="go|input/${esc(k.id)}/${ms[i - 1] || ym}" ${i <= 0 ? 'disabled' : ''}>◀ 前の月</button><button data-a="go|input/${esc(k.id)}/${ms[i + 1] || ym}" ${i >= ms.length - 1 ? 'disabled' : ''}>次の月 ▶</button></div></div>
    <div class="card"><label class="f" for="amount">③ ${C.isKogu(k) ? '当月の小口請求額（税抜・円）' : '当月請求額（税抜・円）'}</label>${C.isKogu(k) ? '<p class="muted small">小口はその月の請求をそのまま入れます（請書金額から引くのではなく、累計に積み上がります）。</p>' : ''}
     <input id="amount" type="text" inputmode="numeric" autocomplete="off" placeholder="例 1,250,000" value="${esc(pre('amount'))}">${hint('amount')}${clr('amount')}
-    ${k.hasNinku !== false ? `<label class="f" for="ninku">当月投入人工</label><input id="ninku" type="text" inputmode="decimal" autocomplete="off" placeholder="例 52.5" value="${esc(pre('ninku'))}">${hint('ninku')}${clr('ninku')}` : '<p class="muted small">この請書は人工を入れません（Excel と同じ）。</p>'}
+    ${k.hasNinku !== false ? `<label class="f" for="ninku">当月投入人工</label><input id="ninku" type="text" inputmode="decimal" autocomplete="off" placeholder="例 52.5" value="${esc(pre('ninku'))}">${hint('ninku')}${dispHint(k, ym)}${clr('ninku')}` : '<p class="muted small">この請書は人工を入れません（Excel と同じ）。</p>'}
     <label class="f" for="note">備考</label><input id="note" type="text" autocomplete="off" value="${esc(pre('note'))}">${hint('note')}${clr('note')}
     <label class="f" for="who">入力した人</label><input id="who" type="text" autocomplete="name" value="${esc(who())}">
     <p class="muted small">${isView() ? '変えた項目だけ保存します。' : '空欄の項目は変わりません（前の値のまま）。'}</p>
@@ -297,6 +302,39 @@ function vDone() {
 }
 
 // ---- 請書一覧・月次シート ----
+// ---- 手配表（ポータル、実データ）との突き合わせ ----
+// 手配表・労務の現場の紐付け・取り込み時刻を読むだけ（どれも平文。出来高のデータには書かない）
+async function loadDispatch() {
+  if (!S.backend || S.dispLoading) return; S.dispLoading = true;
+  try {
+    const get = async p => { const f = await S.backend.getFile(p); return f ? JSON.parse(f.text) : null; };
+    const [meibo, portal, roumu] = await Promise.all([get('data/meibo/meibo.json'), get('data/dispatch/portal.json'), get(CONFIG.path)]);
+    const disp = YJ.mergeDispatch(portal && portal.days, meibo && meibo.dispatch);
+    S.disp = { ix: roumu ? DD.buildIndex(disp, roumu, (portal && portal.suggestMap) || {}, S.doc.settings.cycleDay || 21) : null, imports: importsOf(meibo) };
+    ui.keepScroll = true; render();
+  } catch (e) { S.disp = { err: e.message || String(e) }; } finally { S.dispLoading = false; }
+}
+const roumuIdsOf = sid => ((C.siteById(S.doc, sid) || {}).roumuIds || []);
+function dispCard(sid, trade) {
+  if (!can('labor') || !trade || S.demo) return '';
+  if (!S.disp) return '<div class="card dispcard"><p class="muted small">手配表（ポータル）を読み込み中…</p></div>';
+  if (S.disp.err || !S.disp.ix) return `<div class="card dispcard"><p class="muted small">手配表を読めませんでした。${esc(S.disp.err || '')}</p></div>`;
+  const ids = roumuIdsOf(sid), imp = `<p class="small">${importLine(S.disp.imports, ['dispatch'])}</p>`;
+  if (!ids.length) return `<div class="card dispcard"><h3>手配表（ポータル）との差</h3><p class="muted small">この現場に「労務稼働予定の現場ID」が入っていないので、手配表と比べられません（設定 → 現場の編集で入れる）。</p>${imp}</div>`;
+  const rows = DD.compareRows(S.disp.ix, S.doc, sid, ids, trade);
+  if (!rows.length) return `<div class="card dispcard"><h3>手配表（ポータル）との差</h3><p class="muted small">この業種の手配はまだありません（予実の「現場の紐付け」も確認）。</p>${imp}</div>`;
+  const day = S.doc.settings.cycleDay || 21;
+  return `<div class="card dispcard"><h3>手配表（ポータル）との差<span class="muted small">（入力した人工 − 手配表の延べ人数。手配表は直さない・上書きしない）</span></h3>
+   <div class="grid-wrap"><table class="grid dk"><thead><tr><th class="nm">締め月</th><th>入力した人工</th><th>手配表</th><th>差</th></tr></thead><tbody>
+   ${rows.map(r => `<tr class="${r.warn ? 'dwarn' : ''}"><td class="nm">${esc(C.closeLabel(r.ym, day))}${r.full ? '' : `<br><small class="muted">手配データ ${r.covered}/${r.total}日分</small>`}</td><td>${r.entered == null ? '—' : num(r.entered, 2)}</td><td>${num(r.dispatch, 0)}</td><td>${r.diff == null ? '—' : (r.diff > 0 ? '+' : '') + num(r.diff, 2)}${r.warn ? ' ⚠' : ''}</td></tr>`).join('')}
+   </tbody></table></div>
+   <p class="muted small">⚠＝1割以上の差（その月の手配データがそろっているときだけ）。夜勤・半日・応援などで合わないこともあるので、番頭さんに確認。手配データは 2026/6/17 から。</p>${imp}</div>`;
+}
+function dispHint(k, ym) {
+  if (!can('labor') || S.demo || !S.disp || !S.disp.ix) return '';
+  const sid = C.siteOfK(S.doc, k), tr = tradeOf(k), d = DD.lookup(S.disp.ix, roumuIdsOf(sid), tr, ym); if (!d) return '';
+  return `<div class="cur">手配表（ポータル）：この現場の${esc(tr)} ${num(d.n, 0)}人工${d.covered < d.total ? `（手配データ ${d.covered}/${d.total}日分）` : ''}。この業種の請書すべての合計と比べてください。</div>`;
+}
 function vList() {
   const R = reportMonth(), sid = curSite(), all = sites().length ? siteK(sid) : activeK();
   const M = can('master'), Cl = can('claims'), L = can('labor');
@@ -312,6 +350,7 @@ function vList() {
     const ktot = kg.length > 1 ? `<tr class="tot"><td class="nm">小口の合計</td>${Cl ? `<td>${yen(kc.reduce((s, x) => s + (x.m || 0), 0))}</td><td>${yen(t.kogu)}</td><td></td>` : ''}${L ? '<td></td>' : ''}</tr>` : '';
     const sub = `${Cl ? `<div class="kv2"><span>累計請求 <b>${yen(t.cum)}</b> 円</span>${L ? `<span>累計人工 <b>${num(t.cumNinku, 2)}</b></span>` : ''}</div>` : ''}${t.koguCount && Cl ? `<div class="kv2 sub"><span>うち請書 ${yen(t.keishoCum)} 円</span><span>うち小口（積み上げ） ${yen(t.kogu)} 円</span></div>` : ''}${L && Cl ? `<div class="bl"><span>出来高 <b class="${t.target && t.dekidaka != null ? (t.dekidaka >= t.target ? 'good' : t.dekidaka >= t.target * 0.9 ? 'mid' : 'bad') : ''}">${t.dekidaka == null ? '—' : yen(t.dekidaka)}</b> 円/人工</span>${t.target ? `<span>目標単価 <b>${yen(t.target)}</b></span><span>目標差 <b class="${t.diff < 0 ? 'neg' : ''}">${t.diff == null ? '—' : (t.diff > 0 ? '+' : '') + yen(t.diff)}</b></span><span>達成率 <b>${pct(t.achieve)}</b> ${t.eval || ''}</span>` : '<span class="muted">目標なし</span>'}</div>` : ''}`;
     return `<section class="tradesection ${cls}" data-trade="${esc(t.trade || '')}"><h3>${tchip(t.trade || title)}${esc(title)}</h3><div class="tradesub">${sub}</div>
+      ${dispCard(sid, t.trade)}
       ${M && Cl && ks.length ? `<div class="card chartcard"><h3>請書残高<span class="muted small">（濃い＝請求済み・薄い＝残り）</span></h3>${ks.map(k => G.balanceBar(k.amount, C.cumThrough(S.doc, k, R).amount, { name: klabel(k), trade: t.trade })).join('')}<p class="muted small">残り2割未満は黄、1割未満・超過は赤。</p></div>` : ''}
       ${ks.length ? `<div class="grid-wrap"><table class="grid dk"><thead><tr><th class="nm">請書</th>${M ? '<th>請書金額</th>' : ''}${Cl ? '<th>累計請求</th>' : ''}${M && Cl ? '<th>消化率</th>' : ''}${L ? '<th>累計人工</th>' : ''}</tr></thead><tbody>${rows}${tot}</tbody></table></div>` : ''}
       ${kg.length ? `<h3>小口（単月請求・積み上げ）</h3><p class="muted small">小口は請書金額がなく、毎月の請求がそのまま積み上がります（出来高の対象外）。同じ${esc(title)}の中で積み上がります。</p>

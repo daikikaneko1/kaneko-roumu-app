@@ -8,6 +8,7 @@ import * as Y from './year-grid.js';
 import * as YJ from './yojitsu.js';
 import * as YC from './yj-chart.js';
 import CONFIG from './config.js';
+import { importLine, importsOf } from './imports.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -913,7 +914,7 @@ async function yjLoad(force = false) {
     else {
       const get = path => new GitHubStore({ ...CONFIG, token: yj.token, path }).load().then(r => r.doc, e => { if (e.auth) throw e; return null; });
       const [meibo, portal] = await Promise.all([get('data/meibo/meibo.json'), get('data/dispatch/portal.json')]);
-      yj.dispatch = YJ.mergeDispatch(portal && portal.days, meibo && meibo.dispatch); yj.portalAt = portal && portal.updatedAt; yj.suggest = (portal && portal.suggestMap) || {};
+      yj.dispatch = YJ.mergeDispatch(portal && portal.days, meibo && meibo.dispatch); yj.portalAt = portal && portal.updatedAt; yj.imports = importsOf(meibo); yj.suggest = (portal && portal.suggestMap) || {};
     }
     yj.at = Date.now();
   } catch (e) { yj.err = e.auth ? 'データの鍵が使えません' : '手配表（名簿データ）を読めませんでした（電波の良い所でもう一度）。' + (e.message || ''); }
@@ -971,6 +972,7 @@ function vYj() {
   const sm = YJ.monthlySummary(m => vDoc(yjBaseOf(m)) || D(), D(), yj.dispatch, trade, { ...OPT(), suggest: yj.suggest });
   h += `<h3>月ごとのまとめ（${TN}）</h3><div class="card chartcard">${YC.yjLegend(trade).replace(/<span><i style="background:#eef0f3[^]*?<\/span>/, '')}<div class="chart-scroll">${YC.yjMonthSvg(sm, { trade, avail: chartAvail() - 30 })}</div><p class="muted small" style="margin:4px 0 0">棒＝実績の人工、横線＝予定の人工、上の％＝予実比（手配のある日だけで計算）。</p></div><div class="grid-wrap"><table class="grid"><thead><tr><th class="nm">月</th><th>日数</th><th>予定</th><th>実績</th><th>差</th><th>予実比</th><th>日ごとのずれ</th></tr></thead><tbody>${sm.map(x => `<tr${x.ym === ym ? ' class="tot"' : ''}><td class="nm">${ymJP(x.ym)}</td><td class="num">${x.days}</td><td class="num">${L.yen(x.plan)}</td><td class="num">${x.actual}</td><td class="num">${yjSign(x.diff)}</td><td class="num">${YJ.pct(x.ratio)}</td><td class="num">${YJ.pct(x.err)}</td></tr>`).join('')}</tbody></table></div>`;
   h += '<p class="muted small">予実比＝実績÷予定（100%に近いほど山積みどおり）。日ごとのずれ＝日ごとの差（多い・少ない）を足した量÷予定（0%に近いほど正確）。人数は手配表に載った人数（自社＋協力業者）。</p>';
+  if (yj.imports) h += `<p class="small">${importLine(yj.imports, ['dispatch'])}</p>`;
   h += `<p class="muted small">${yj.portalAt ? `ポータル手配表の写し ${new Date(yj.portalAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 時点／` : ''}手配表の読み込み ${new Date(yj.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} <button data-a="yjreload">読み直す</button></p>`;
   return h + yjMapHtml();
 }
