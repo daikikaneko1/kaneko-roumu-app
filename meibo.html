@@ -149,13 +149,21 @@ dd.sm{font-size:14px;padding-top:5px}
 .login input{font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;width:100%;margin:8px 0;background:var(--card);color:var(--ink)}
 .sstat{font-size:12px;color:var(--sub)}.sstat.err{color:var(--ng);font-weight:700}
 .mk{font-size:11px;line-height:1.3;color:#1d4f91;background:#e8f0fe;border-radius:3px;padding:1px 4px}
-.kin{margin:0 14px 8px;padding:6px 10px;border-radius:6px;background:#f2f6fd;border:1px solid #d6e2f5;font-size:13px;line-height:1.4}
-.kin .kt{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}.kin .kt b{font-size:18px}.kin .kt small{margin-left:auto;color:var(--sub);font-size:11px}
-.kch{display:block;width:100%;height:auto;max-height:90px;margin:2px 0}.kch .kv{font-size:10px;fill:#1d4f91;font-weight:700}.kch .kx{font-size:9px;fill:#667}.kch .kx.now{fill:#1d4f91;font-weight:700}
-.kbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#eef1f5}.kbar i{display:block}
+.kin{margin:0 14px 8px;padding:6px 10px;border-radius:6px;background:#f2f6fd;border:1px solid #d6e2f5;font-size:13px;display:flex;gap:16px;align-items:baseline}.kin b{font-size:18px}
+.kpanel{width:min(980px,100%)}.ksec{font-size:14px;margin:14px 0 4px}
+.kch{display:block;width:100%;height:auto;max-height:150px}.kch .kv{font-size:10px;fill:#1d4f91;font-weight:700}.kch .kx{font-size:9px;fill:#667}.kch .kx.now{fill:#1d4f91;font-weight:700}
+.kbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#eef1f5;min-width:80px}.kbar i{display:block}
 .kbar .kc,.klg .kc{background:#e0b84a}.kbar .kp,.klg .kp{background:#7bb88a}.kbar .ka,.klg .ka{background:#b8c0cc}.kbar .kr,.klg .kr{background:#dfe8f6}
-.klg{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--sub);margin-top:3px}.klg em{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:3px}
-.kdt{margin-top:2px;font-size:12px}.kdt summary{cursor:pointer;color:#1d4f91}.kin .kd{color:var(--sub)}
+.klg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--sub);margin-top:4px}.klg em{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:3px}
+.kd{color:var(--sub);font-size:12px;margin:4px 0}
+.ktools{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+.ktw{overflow-x:auto;margin-top:6px;border:1px solid var(--line);border-radius:8px}
+.ktab{border-collapse:collapse;font-size:12px;width:100%}.ktab th,.ktab td{padding:4px 5px;border-bottom:1px solid #eef1f5;text-align:center;white-space:nowrap}
+.ktab thead th{background:#f6f7f9;font-weight:700;position:sticky;top:0}.ktab thead th.now{color:#1d4f91}
+.ktab tbody th{text-align:left;position:sticky;left:0;background:var(--bg);font-weight:700;cursor:pointer}.ktab tr[data-id]{cursor:pointer}.ktab tr.open th{color:#1d4f91}
+.ktab td.hm{min-width:26px}.ktab td.hm.now{outline:1px solid #1d4f91;outline-offset:-1px}.ktab td.num b{font-size:14px}
+.ktab td.lv{min-width:120px}.lvn{display:flex;gap:6px;justify-content:center;font-size:11px;margin-bottom:2px}.ktab .c,.lvn .c{color:#a07a10}.ktab .p,.lvn .p{color:#3f8a52}.ktab .a,.lvn .a{color:#6b7380}
+.ktab tr.kx2 td{text-align:left;white-space:normal;background:#f8fafd}
 .kus{display:flex;flex-wrap:wrap;gap:4px}.ku{font-size:12px;padding:1px 6px;border-radius:10px;border:1px solid}.ku small{margin-left:2px}
 .ku.kc{background:#fff4d6;border-color:#e0b84a}.ku.kp{background:#e6f4ea;border-color:#7bb88a}.ku.ka{background:#eef1f5;border-color:#b8c0cc}
 </style>
@@ -200,6 +208,7 @@ dd.sm{font-size:14px;padding-top:5px}
 </div></main>
 
 <div class="sheet" id="qsheet" hidden style="z-index:20"><div class="panel qpanel" role="dialog" aria-label="資格の説明"><div id="qbody"></div><div class="acts"><div></div><div><button class="btn" type="button" id="qclose">閉じる</button></div></div></div></div>
+<div class="sheet" id="ksheet" hidden><div class="panel kpanel" role="dialog" aria-label="勤怠一覧"><div id="kbody"></div><div class="acts"><div><button class="btn" type="button" id="kforget2">この端末で隠す</button></div><div><button class="btn" type="button" id="kclose">閉じる</button></div></div></div></div>
 <div class="sheet" id="dsheet" hidden><div class="panel dpanel" role="dialog" aria-label="作業員の詳細"><div id="dcard"></div><div class="acts"><div></div><div><button class="btn" type="button" id="dclose">閉じる</button><button class="btn pri" type="button" id="dedit">編集する</button></div></div></div></div>
 <div class="sheet" id="sheet" hidden>
   <form class="panel" id="form" autocomplete="off">

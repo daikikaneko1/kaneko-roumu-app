@@ -177,12 +177,10 @@ async function unlockKintai(pass, quiet = false) {
     return true;
   } catch (e) { say('読み込みできませんでした（' + e.message + '）'); return false; }
 }
-function kbtnLabel() { $('kbtn').textContent = KT ? '🔓 出勤・有給 表示中' : '🔒 出勤・有給'; }
+function kbtnLabel() { $('kbtn').textContent = KT ? '📊 勤怠一覧（金子建設工業）' : '🔒 出勤・有給'; }
 function kintaiSheet() {
-  if (KT) {
-    $('qbody').innerHTML = `<h3>出勤・有給</h3><p>クラフトバンクから毎朝読んだ値（${esc(kAsof())}時点）を、自社社員のカードに出しています。<br>この端末で見えなくするときは下のボタン。</p><button class="btn" type="button" id="kforget">この端末で隠す（勤怠の合言葉を忘れる）</button>`;
-    $('kforget').onclick = () => { localStorage.removeItem(KEY.kpass); KT = null; kbtnLabel(); $('qsheet').hidden = true; render(); };
-  } else {
+  if (KT) return openKList();
+  {
     $('qbody').innerHTML = `<h3>出勤・有給を見る</h3><p style="color:var(--sub)">社長・事務だけ。名簿とは別の「勤怠の合言葉」を入れてください。一度入れると、この端末では次から入れなくて大丈夫です。</p><input id="kpass" type="password" autocomplete="off" placeholder="勤怠の合言葉" style="width:100%"><button class="btn pri" id="kgo" type="button" style="width:100%;margin-top:8px">開く</button><p id="kmsg" style="color:var(--sub)"></p>`;
     const go = () => { const v = $('kpass').value.trim(); if (v) unlockKintai(v); };
     $('kgo').onclick = go; $('kpass').onkeydown = e => { if (e.key === 'Enter') go(); };
@@ -196,23 +194,43 @@ const KIND = { c: ['会社指定', 'kc'], p: ['本人申請', 'kp'], a: ['事務
 const nd = n => (Number.isInteger(n) ? n : +n.toFixed(1));
 function kSum(k) { const s = { c: 0, p: 0, a: 0, t: 0 }; for (const [, n, t] of k.used) { s[t === 'p' || t === 'c' ? t : 'a'] += n; s.t += n; } return s; }
 function kMini(p) { const k = kOf(p); if (!k) return ''; const m = (k.m[ymNow()] || [0])[0]; return `<span class="mk">今月${nd(m)}日・有給残${k.rem ?? '–'}</span>`; }
+// 個人カードは数字だけ
 function kintaiHTML(p) {
   const k = kOf(p); if (!k) return '';
-  const cm = k.m[ymNow()] || [0, 0], s = kSum(k), ms = KT.months, W = 300, H = 74, bw = W / ms.length;
-  // 月別出勤日数の棒グラフ（今月は濃い色）
-  const bars = ms.map((ym, i) => { const v = (k.m[ym] || [0])[0], h = Math.round(v / 31 * 44), x = i * bw + bw * 0.18, w = bw * 0.64, now = ym === ymNow();
-    return `<rect x="${x.toFixed(1)}" y="${56 - h}" width="${w.toFixed(1)}" height="${h}" rx="2" fill="${now ? '#1d4f91' : '#9db8e0'}"/>`
-      + (v ? `<text x="${(x + w / 2).toFixed(1)}" y="${52 - h}" text-anchor="middle" class="kv">${nd(v)}</text>` : '')
-      + `<text x="${(x + w / 2).toFixed(1)}" y="70" text-anchor="middle" class="kx${now ? ' now' : ''}">${+ym.slice(5)}月</text>`; }).join('');
-  // 有給：今年取った分（会社指定・本人申請・事務入力）＋ 残り を1本の帯で
-  const rem = +k.rem || 0, tot = s.t + rem || 1, seg = (n, c, t) => n > 0 ? `<i class="${c}" style="flex:${n}" title="${t} ${nd(n)}日"></i>` : '';
-  const used = k.used.map(([d, n, t]) => `<span class="ku ${KIND[t][1]}" title="${KIND[t][0]}">${+d.slice(5, 7)}/${+d.slice(8)}${n !== 1 ? `<small>${nd(n)}日</small>` : ''}</span>`).join('');
-  const days = (k.d || []).map(d => +d.slice(8)).join('・');
-  return `<div class="kin"><div class="kt"><span>今月 <b>${nd(cm[0])}</b>日出勤</span><span>有給残 <b>${k.rem ?? '–'}</b>日</span><small>${esc(kAsof())}</small></div>
-   <svg class="kch" viewBox="0 0 ${W} ${H}" role="img" aria-label="月別の出勤日数">${bars}</svg>
-   <div class="kbar" aria-label="今年の有給">${seg(s.c, 'kc', '会社指定')}${seg(s.p, 'kp', '本人申請')}${seg(s.a, 'ka', '事務入力')}${seg(rem, 'kr', '残り')}</div>
-   <div class="klg"><span><em class="kc"></em>会社指定 ${nd(s.c)}</span><span><em class="kp"></em>本人 ${nd(s.p)}</span>${s.a ? `<span><em class="ka"></em>事務入力 ${nd(s.a)}</span>` : ''}<span><em class="kr"></em>残り ${nd(rem)}</span></div>
-   <details class="kdt"><summary>取得日・今月出た日</summary>${days ? `<div class="kd">今月出た日：${days}</div>` : ''}<div class="kus">${used || '<small>今年の取得なし</small>'}</div></details></div>`;
+  return `<div class="kin"><span>今月 <b>${nd((k.m[ymNow()] || [0])[0])}</b>日出勤</span><span>有給残 <b>${k.rem ?? '–'}</b>日</span></div>`;
+}
+function kForget() { localStorage.removeItem(KEY.kpass); KT = null; kbtnLabel(); $('qsheet').hidden = true; $('ksheet').hidden = true; render(); if (detail) openDetail(detail); }
+
+// ---------- 勤怠一覧（金子建設工業の社員全体。社長・事務だけ） ----------
+let ksort = 'kana', kopen = '';
+function kRows() {
+  return P.filter(p => p.o === '金子建設工業' && p.ret !== '退職' && kOf(p)).map(p => { const k = kOf(p), s = kSum(k); return { p, k, s, now: (k.m[ymNow()] || [0])[0], rem: +k.rem || 0 }; });
+}
+function openKList() { drawKList(); $('ksheet').hidden = false; document.querySelector('.kpanel').scrollTop = 0; }
+function drawKList() {
+  const R = kRows(), ms = KT.months, mm = ym => `${+ym.slice(5)}月`;
+  const SO = { kana: (a, b) => cmpK(a.p, b.p), now: (a, b) => b.now - a.now, rem_a: (a, b) => a.rem - b.rem, rem_d: (a, b) => b.rem - a.rem, used: (a, b) => b.s.t - a.s.t, self_a: (a, b) => a.s.p - b.s.p };
+  R.sort((a, b) => (SO[ksort] || SO.kana)(a, b) || cmpK(a.p, b.p));
+  // 月ごと：延べ出勤日数（人日）と1人あたり
+  const tot = ms.map(ym => { const v = R.map(r => (r.k.m[ym] || [0])[0]); const n = v.filter(x => x > 0).length; return { ym, sum: v.reduce((a, x) => a + x, 0), n }; });
+  const mx = Math.max(1, ...tot.map(t => t.sum)), W = 320, bw = W / ms.length;
+  const chart = `<svg class="kch" viewBox="0 0 ${W} 96" role="img" aria-label="月ごとの延べ出勤日数">` + tot.map((t, i) => { const h = Math.round(t.sum / mx * 60), x = i * bw + bw * .15, w = bw * .7, now = t.ym === ymNow();
+    return `<rect x="${x.toFixed(1)}" y="${74 - h}" width="${w.toFixed(1)}" height="${h}" rx="2" fill="${now ? '#1d4f91' : '#9db8e0'}"/><text x="${(x + w / 2).toFixed(1)}" y="${70 - h}" text-anchor="middle" class="kv">${t.sum}</text><text x="${(x + w / 2).toFixed(1)}" y="86" text-anchor="middle" class="kx${now ? ' now' : ''}">${mm(t.ym)}</text><text x="${(x + w / 2).toFixed(1)}" y="95" text-anchor="middle" class="kx">${t.n}人</text>`; }).join('') + '</svg>';
+  const S = R.reduce((a, r) => ({ c: a.c + r.s.c, p: a.p + r.s.p, a: a.a + r.s.a, rem: a.rem + r.rem }), { c: 0, p: 0, a: 0, rem: 0 });
+  const bar = (s, rem) => { const seg = (n, c) => n > 0 ? `<i class="${c}" style="flex:${n}"></i>` : ''; return `<div class="kbar">${seg(s.c, 'kc')}${seg(s.p, 'kp')}${seg(s.a, 'ka')}${seg(rem, 'kr')}</div>`; };
+  const heat = v => v ? `background:rgba(29,79,145,${(0.08 + Math.min(v, 26) / 26 * 0.55).toFixed(2)});color:${v >= 16 ? '#fff' : 'inherit'}` : '';
+  const used = k => k.used.map(([d, n, t]) => `<span class="ku ${KIND[t][1]}" title="${KIND[t][0]}">${+d.slice(5, 7)}/${+d.slice(8)}${n !== 1 ? `<small>${nd(n)}日</small>` : ''}</span>`).join('') || '<small>今年の取得なし</small>';
+  const rows = R.map(r => `<tr data-id="${esc(r.p.id)}" class="${kopen === r.p.id ? 'open' : ''}"><th>${esc(r.p.n)}</th><td class="num"><b>${nd(r.rem)}</b></td><td class="lv"><div class="lvn"><span class="c">${nd(r.s.c)}</span><span class="p">${nd(r.s.p)}</span>${r.s.a ? `<span class="a">${nd(r.s.a)}</span>` : ''}</div>${bar(r.s, r.rem)}</td>${ms.map(ym => { const v = (r.k.m[ym] || [0])[0]; return `<td class="hm${ym === ymNow() ? ' now' : ''}" style="${heat(v)}">${v ? nd(v) : ''}</td>`; }).join('')}</tr>`
+    + (kopen === r.p.id ? `<tr class="kx2"><td colspan="${ms.length + 3}">${(r.k.d || []).length ? `<div class="kd">今月出た日：${r.k.d.map(d => +d.slice(8)).join('・')}</div>` : ''}<div class="kus">${used(r.k)}</div></td></tr>` : '')).join('');
+  $('kbody').innerHTML = `<h2 style="margin:0 0 2px">勤怠一覧 <small style="font-size:13px;color:var(--sub)">金子建設工業 ${R.length}人・クラフトバンク ${esc(kAsof())}時点</small></h2>
+   <h3 class="ksec">月ごとの出勤（延べ日数・出勤した人数）</h3>${chart}
+   <h3 class="ksec">今年の有給</h3>${bar(S, S.rem)}
+   <div class="klg"><span><em class="kc"></em>会社指定 ${nd(S.c)}日</span><span><em class="kp"></em>本人申請 ${nd(S.p)}日</span><span><em class="ka"></em>事務入力 ${nd(S.a)}日</span><span><em class="kr"></em>残り ${nd(S.rem)}日</span></div>
+   ${(KT.plan || []).length ? `<div class="kd">会社指定の日：${KT.plan.map(d => `${+d.slice(5, 7)}/${+d.slice(8)}`).join('・')}（${KT.plan.length}日）</div>` : ''}
+   <div class="ktools"><h3 class="ksec" style="margin:0">一人ずつ</h3><label class="sortl">並び順 <select id="ksort">${[['kana', '名前'], ['now', '今月の出勤 多い順'], ['rem_d', '有給残 多い順'], ['rem_a', '有給残 少ない順'], ['used', '有給取得 多い順'], ['self_a', '本人申請 少ない順']].map(([v, l]) => `<option value="${v}" ${v === ksort ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+   <div class="ktw"><table class="ktab"><thead><tr><th>名前</th><th>有給残</th><th>今年の有給<br><small><span class="c">会社</span>・<span class="p">本人</span>・<span class="a">事務</span></small></th>${ms.map(ym => `<th class="${ym === ymNow() ? 'now' : ''}">${mm(ym)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+   <p class="kd">月の欄は出勤日数（濃いほど多い）。名前を押すと有給の取得日と今月出た日。</p>`;
+  $('ksort').onchange = e => { ksort = e.target.value; drawKList(); };
 }
 
 // ---------- 絞り込み・並び替え ----------
@@ -344,6 +362,8 @@ function wire() {
   document.querySelector('.vsw').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) { setView(b.dataset.view); render(); } });
   $('dcard').addEventListener('click', qTap); $('qclose').onclick = () => { $('qsheet').hidden = true; }; $('qsheet').addEventListener('click', e => { if (e.target === $('qsheet')) $('qsheet').hidden = true; });
   $('kbtn').onclick = kintaiSheet;
+  $('kclose').onclick = () => { $('ksheet').hidden = true; }; $('kforget2').onclick = kForget;
+  $('ksheet').addEventListener('click', e => { if (e.target === $('ksheet')) { $('ksheet').hidden = true; return; } const tr = e.target.closest('tr[data-id]'); if (tr) { kopen = kopen === tr.dataset.id ? '' : tr.dataset.id; drawKList(); } });
   $('dclose').onclick = closeDetail; $('dsheet').addEventListener('click', e => { if (e.target === $('dsheet')) closeDetail(); });
   $('dedit').onclick = () => { const p = detail; closeDetail(); if (p) openForm(p); };
   let v0 = 'mini'; try { v0 = localStorage.getItem(KEY.view) || 'mini'; } catch { } setView(v0);
@@ -351,7 +371,7 @@ function wire() {
   $('f_t').addEventListener('change', () => drawCk(curQ()));
   $('cancel').onclick = closeForm;
   $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeForm(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('qsheet').hidden) $('qsheet').hidden = true; else if (!$('sheet').hidden) closeForm(); else if (!$('dsheet').hidden) closeDetail(); if (!$('ssheet').hidden) closeSet(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('ksheet').hidden) $('ksheet').hidden = true; else if (!$('qsheet').hidden) $('qsheet').hidden = true; else if (!$('sheet').hidden) closeForm(); else if (!$('dsheet').hidden) closeDetail(); if (!$('ssheet').hidden) closeSet(); } });
   $('add').hidden = !canWrite; $('add').onclick = () => openForm(null);
   $('form').addEventListener('submit', e => {
     e.preventDefault();
