@@ -148,6 +148,14 @@ dd.sm{font-size:14px;padding-top:5px}
 .login{max-width:420px;margin:40px auto;padding:0 16px}
 .login input{font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;width:100%;margin:8px 0;background:var(--card);color:var(--ink)}
 .sstat{font-size:12px;color:var(--sub)}.sstat.err{color:var(--ng);font-weight:700}
+.mk{font-size:11px;line-height:1.3;color:#1d4f91;background:#e8f0fe;border-radius:3px;padding:1px 4px}
+.kin{margin:0 14px 8px;padding:8px 10px;border-radius:6px;background:#f2f6fd;border:1px solid #d6e2f5;font-size:13px;line-height:1.45}
+.kin .kh{font-weight:900}.kin .kh small,.kin .kd{color:var(--sub);font-weight:400}
+.kin .kt{display:flex;gap:16px;margin:4px 0}.kin .kt b{font-size:20px}
+.kms{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.km{display:flex;flex-direction:column;align-items:center;min-width:36px;padding:2px 4px;border-radius:4px;background:#fff;border:1px solid #d6e2f5}.km small{font-size:10px;color:var(--sub)}.km.now{border-color:#1d4f91}
+.kh2{margin:6px 0 4px;font-weight:700;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.kus{display:flex;flex-wrap:wrap;gap:4px}.ku{font-size:12px;padding:1px 6px;border-radius:10px;border:1px solid}.ku small{margin-left:2px}
+.ku.kc{background:#fff4d6;border-color:#e0b84a}.ku.kp{background:#e6f4ea;border-color:#7bb88a}.ku.ka{background:#eef1f5;border-color:#b8c0cc}
 </style>
 </head>
 <body>
@@ -173,6 +181,7 @@ dd.sm{font-size:14px;padding-top:5px}
   <div class="tools">
     <input id="q" type="search" placeholder="名前・カナ・所属・資格で検索" aria-label="検索">
     <div id="quick" style="width:100%"></div>
+    <button class="btn" id="kbtn" type="button" hidden>🔒 出勤・有給</button>
     <details class="flt" id="flt"><summary>絞り込み・並び替え <span id="fsum"></span></summary><div class="fbody">
     <div id="chips" style="display:flex;flex-direction:column;gap:8px;width:100%"></div>
     <label class="sortl" style="margin-left:0">資格 <select id="qf"><option value="">（資格で絞り込み）</option></select><select id="qm"><option value="has">を持っている人</option><option value="no">を持っていない人</option></select></label>
